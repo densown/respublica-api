@@ -11,7 +11,8 @@
  *   /api/regional/kennzahlen?land=10           Katalog, nur Kennzahlen mit Werten
  *   /api/regional/karte?kennzahl=..&land=10    Wert je Gebiet zu einem Zeitpunkt, mit
  *                                              Skala und den Zeitpunkten, die es gibt
- *   /api/regional/reihe?ags=a,b&kennzahl=..    Zeitreihen fuer Steckbrief und Vergleich
+ *   /api/regional/reihe?ags=a,b&kennzahl=..    Zeitreihen fuer Steckbrief und Vergleich; Kreis/Land ohne eigene
+ *                                              Werte als Summe der Gemeinden (nur Anzahlen, summe: true)
  *
  * Grundlage sind regionen, kennzahlen und regionaldaten (Migration 025). Jede
  * Antwort traegt `quelle` (aus data_sources ueber kennzahlen.quelle_slug) und
@@ -383,6 +384,31 @@ router.get("/regional/reihe", asyncHandler(async (req, res) => {
     if (!e) continue;
     e.name = r.name;
     e.werte.push({ zeitpunkt: tag(r.zeitpunkt), wert: zahl(r.wert), wert_status: r.wert_status ?? null });
+  }
+  // Kreis oder Land ohne eigene Werte: Summe der Gemeinden, aber nur fuer
+  // Anzahlen (Einheit "Personen") und nur fuer Zeitpunkte, zu denen jede
+  // heutige Gemeinde einen Wert hat. Eine Quote laesst sich nicht addieren.
+  if (k.einheit === "Personen") {
+    for (const e of je.values()) {
+      if (e.werte.length || !(e.ags.length === 2 || e.ags.length === 5)) continue;
+      const spalte = e.ags.length === 2 ? "land" : "kreis";
+      const [[{ n, name }]] = await pool.query(
+        `SELECT COUNT(*) AS n, (SELECT name FROM regionen WHERE ags = ? LIMIT 1) AS name
+         FROM regionen WHERE ebene = 'gemeinde' AND ${spalte} = ? AND gueltig_bis IS NULL`,
+        [e.ags, e.ags],
+      );
+      if (!n) continue;
+      const [summen] = await pool.query(
+        `SELECT d.zeitpunkt, SUM(d.wert) AS wert FROM regionaldaten d
+         INNER JOIN regionen r ON r.ags = d.ags AND r.ebene = 'gemeinde' AND r.${spalte} = ? AND r.gueltig_bis IS NULL
+         WHERE d.kennzahl = ?
+         GROUP BY d.zeitpunkt HAVING COUNT(d.wert) = ? ORDER BY d.zeitpunkt`,
+        [e.ags, kennzahl, Number(n)],
+      );
+      e.name = name;
+      e.summe = true;
+      e.werte = summen.map((r) => ({ zeitpunkt: tag(r.zeitpunkt), wert: zahl(r.wert), wert_status: null }));
+    }
   }
   const q = await quellen(pool, [k.quelle_slug], l);
   res.json({ kennzahl: mapKennzahl(k, l), reihen: [...je.values()], quelle: q.get(k.quelle_slug) ?? null });

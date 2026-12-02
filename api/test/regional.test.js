@@ -25,7 +25,7 @@ async function aufraeumen(db) {
   await db.query("DELETE FROM regionaldaten WHERE ags LIKE '1099%' OR ags = '10'");
   await db.query("DELETE FROM plz_gemeinden WHERE ags LIKE '1099%'");
   await db.query("DELETE FROM regionen WHERE ags LIKE '1099%' OR ags = '10'");
-  await db.query("DELETE FROM kennzahlen WHERE slug IN ('test_quote', 'test_leer')");
+  await db.query("DELETE FROM kennzahlen WHERE slug IN ('test_quote', 'test_leer', 'test_personen')");
   await db.query("DELETE FROM wahlen WHERE ags LIKE '1099%' AND election_year = 1902");
   await db.query("DELETE FROM data_sources WHERE slug = 'test-regional'");
 }
@@ -52,7 +52,8 @@ test.before(async () => {
   await db.query(
     `INSERT INTO kennzahlen (slug, name_de, name_en, einheit, dezimalen, takt, ebene_min, bereich, quelle_slug, sortierung) VALUES
      ('test_quote', 'Testquote', 'Test rate', '%', 1, 'jahr', 'gemeinde', 'test', 'test-regional', 1),
-     ('test_leer', 'Ohne Werte', 'No values', '%', 1, 'jahr', 'gemeinde', 'test', 'test-regional', 2)`,
+     ('test_leer', 'Ohne Werte', 'No values', '%', 1, 'jahr', 'gemeinde', 'test', 'test-regional', 2),
+     ('test_personen', 'Testpersonen', 'Test persons', 'Personen', 0, 'jahr', 'gemeinde', 'test', 'test-regional', 3)`,
   );
   // Werte 2023 und 2024 fuer a, b, c, d; Dorf 2024 geheim; Kreis 2024
   await db.query(
@@ -64,7 +65,12 @@ test.before(async () => {
      ('10999003', 'test_quote', '2023-12-31', 2.0, NULL, NOW()),
      ('10999003', 'test_quote', '2024-12-31', NULL, 'x', NOW()),
      ('10998001', 'test_quote', '2024-12-31', 3.0, NULL, NOW()),
-     ('10999', 'test_quote', '2024-12-31', 6.5, NULL, NOW())`,
+     ('10999', 'test_quote', '2024-12-31', 6.5, NULL, NOW()),
+     ('10999001', 'test_personen', '2023-06-30', 100, NULL, NOW()),
+     ('10999002', 'test_personen', '2023-06-30', 200, NULL, NOW()),
+     ('10999003', 'test_personen', '2023-06-30', 50, NULL, NOW()),
+     ('10999001', 'test_personen', '2024-06-30', 110, NULL, NOW()),
+     ('10999002', 'test_personen', '2024-06-30', 210, NULL, NOW())`,
   );
   // Wahlen 1902: Kreiszeile und zwei Gemeindezeilen
   await db.query(
@@ -166,6 +172,22 @@ test("Zeitreihe fuer bis zu vier Gebiete", { skip }, async () => {
   const c = r.body.reihen.find((x) => x.ags === AGS.c);
   assert.strictEqual(c.werte[1].wert_status, "x");
   assert.strictEqual((await agent.get("/api/regional/reihe?kennzahl=test_quote&ags=1,2,3,4,5")).status, 400);
+  // Quote: Kreis ohne eigene Werte bleibt leer, keine Summe
+  const q = await agent.get(`/api/regional/reihe?kennzahl=test_quote&ags=10998`);
+  assert.deepStrictEqual(q.body.reihen[0].werte, []);
+});
+
+test("Zeitreihe: Kreis als Summe der Gemeinden, nur vollstaendige Zeitpunkte", { skip }, async () => {
+  const r = await agent.get("/api/regional/reihe?kennzahl=test_personen&ags=10999001,10999,10");
+  assert.strictEqual(r.status, 200);
+  const kreis = r.body.reihen.find((x) => x.ags === "10999");
+  assert.strictEqual(kreis.summe, true);
+  assert.strictEqual(kreis.name, "Testkreis");
+  // 2024 fehlt Dorf: kein Summenwert
+  assert.deepStrictEqual(kreis.werte, [{ zeitpunkt: "2023-06-30", wert: 350, wert_status: null }]);
+  // Land: Weiler (10998001) hat keine Werte, also kein Zeitpunkt vollstaendig
+  assert.deepStrictEqual(r.body.reihen.find((x) => x.ags === "10").werte, []);
+  assert.strictEqual(r.body.reihen.find((x) => x.ags === "10999001").summe, undefined);
 });
 
 test("Wahlen: Gemeindezeilen nur mit ebene=gemeinde, Kreisabfragen unveraendert", { skip }, async () => {
