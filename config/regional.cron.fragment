@@ -9,3 +9,7 @@
 # den neuen Stand 31.12. veroeffentlicht (meist im Sommer), siehe SERVER-DOKU.md Abschnitt 6.
 # Installation: Kopie nach /etc/cron.d/regional und systemctl restart cron
 40 5 3 * * root cd /root/apps/gesetze && .venv/bin/python3 scripts/import_regionalstatistik.py --land 10 --schreiben >> /root/apps/gesetze/logs/cron.log 2>&1
+# Arbeitsmarkt: Arbeitslose und Quote je Kreis aus der BA-Statistik (Produkt 1596, ZIP mit zwei XLSX,
+# rund 32 MB). Die BA veroeffentlicht gegen Monatsende ohne festen Tag, darum woechentlich montags
+# 05:50 UTC; der Lauf ueberschreibt nur geaenderte Monate. Aeltere Jahre einmalig von Hand mit --archiv JJJJ.
+50 5 * * 1 root cd /root/apps/gesetze && .venv/bin/python3 scripts/import_ba_arbeitsmarkt.py --land 10 --schreiben >> /root/apps/gesetze/logs/cron.log 2>&1
