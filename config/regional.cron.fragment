@@ -1,0 +1,11 @@
+# Gemeindeatlas (Migration 025): Kennzahlen aus der Regionaldatenbank.
+# Erst aktivieren, wenn GENESIS_REGIO_USER/PASS in /root/apps/gesetze/.env stehen,
+# die Tabellencodes in scripts/config/regionalstatistik.json per --katalog bestaetigt sind
+# und ein Trockenlauf (ohne --schreiben) sauber durchgelaufen ist.
+# Monatlich am 3. um 05:40 UTC, je Land ein Lauf (ganz Deutschland legt GENESIS als Job ab).
+# Bevoelkerung und Beschaeftigte kommen einmal im Jahr; der Monatslauf holt neue Jahre ab, sobald
+# die Aemter sie freigeben, und protokolliert ueber lib/quelle.py in data_update_log.
+# Nicht im Fragment: VG250-EW (import_regionen.py) laeuft einmal im Jahr von Hand, sobald das BKG
+# den neuen Stand 31.12. veroeffentlicht (meist im Sommer), siehe SERVER-DOKU.md Abschnitt 6.
+# Installation: Kopie nach /etc/cron.d/regional und systemctl restart cron
+40 5 3 * * root cd /root/apps/gesetze && .venv/bin/python3 scripts/import_regionalstatistik.py --land 10 --schreiben >> /root/apps/gesetze/logs/cron.log 2>&1
