@@ -22,6 +22,7 @@ Express-API (Port aus `.env`, auf diesem Server: **3002**), Cron-Skripte unter `
 | `api/routes/quellen.js` | `/api/quellen*`, `/api/stand` |
 | `api/routes/ep.js` | `/api/ep*` (EU-Parlament) |
 | `api/routes/strom.js` | `/api/strom*` (Strompreise) |
+| `api/routes/regional.js` | `/api/regionen*`, `/api/regional/*` (Gemeindeatlas: Gebiete, Kennzahlen, Werte) |
 | `api/lib/quellen.js` | Frische einer Quelle (aktuell, veraltet, unbekannt) |
 
 Alle Router werden per `app.use("/api", router)` gemountet; Routen definieren Pfade ohne `/api`-Prefix.
@@ -141,9 +142,9 @@ Fehlerbehandlung zentral über `api/lib/errors.js` (Refactoring Phase 2, C1): je
 | GET | `/api/lobby-projects/by-law` | Lobbyisten zu einem Gesetz (Suche via `q`, Top 20 nach Ausgaben) |
 | GET | `/api/lobby-projects/stats` | Top 10 meistkommentierte Gesetzesprojekte inkl. Lobbybudget |
 | GET | `/api/wahlen/types` | Wahlen-Typen |
-| GET | `/api/wahlen/years` | Jahre |
+| GET | `/api/wahlen/years` | Jahre (`typ`, optional `ebene`) |
 | GET | `/api/wahlen/states` | Bundesländer |
-| GET | `/api/wahlen/map` | Kartendaten |
+| GET | `/api/wahlen/map` | Kartendaten je Kreis; `ebene=gemeinde` und `land=NN` für die Gemeindekarte eines Landes (seit 025; ohne `ebene` wie bisher nur Kreise) |
 | GET | `/api/wahlen/timeseries` | Zeitreihen |
 | GET | `/api/wahlen/compare` | Vergleich |
 | GET | `/api/wahlen/scatter` | Scatter |
@@ -152,7 +153,13 @@ Fehlerbehandlung zentral über `api/lib/errors.js` (Refactoring Phase 2, C1): je
 | GET | `/api/wahlen/change` | Wechsel |
 | GET | `/api/wahlen/national-average` | Bundesdurchschnitt |
 | GET | `/api/wahlen/stats` | Statistik |
-| GET | `/api/wahlen/region/:ags` | Region nach AGS |
+| GET | `/api/wahlen/region/:ags` | Region nach AGS: fünf Stellen Kreis, acht Stellen Gemeinde |
+| GET | `/api/regionen` | Gebiete eines Landes (`land` zweistellig, `ebene` land, kreis oder gemeinde), nur gültige |
+| GET | `/api/regionen/suche` | Suche nach Name (Wortanfang zuerst) oder PLZ (`q`, optional `land`, `limit`) |
+| GET | `/api/regionen/:ags` | Steckbrief: Stammdaten, übergeordnete Gebiete, Nachbarn im Kreis, PLZ, jede aktive Kennzahl mit letztem Wert, Vorwert, Landesmittel, Rang und Quelle (`lang`) |
+| GET | `/api/regional/kennzahlen` | Katalog der Kennzahlen mit Werten (optional `land`), mit Spanne der Zeitpunkte und Quelle |
+| GET | `/api/regional/karte` | Wert je Gebiet (`kennzahl`, `land`, `ebene` kreis oder gemeinde, optional `zeitpunkt`), mit Skala (Min, Max, Quintile, Mittel) und allen Zeitpunkten für den Zeitschieber |
+| GET | `/api/regional/reihe` | Zeitreihen von bis zu vier Gebieten (`kennzahl`, `ags` kommagetrennt) |
 | GET | `/api/quellen` | Quellenregister aus `data_sources`: Name, Herausgeber, Link, Lizenz, Takt, letzter Abruf, Zustand (`aktuell`, `veraltet`, `unbekannt`, `ohne_takt`). Optional `bereich=europa`, `lang=de` oder `en` (Default `de`). Fünf Minuten gepuffert |
 | GET | `/api/quellen/:slug` | Eine Quelle |
 | GET | `/api/stand` | Kurzfassung für Stand-Stempel und Brain: Zustand je Quelle, Liste `veraltet`. Grenze ist `stale_after_hours`, sonst Vorgabe nach `update_freq` (`api/lib/quellen.js`) |
@@ -279,6 +286,7 @@ Geteilte Infrastruktur für alle Pipeline-Skripte (Refactoring Phase 1, B1). Nut
 | `import_wahlen.py` | GERDA/Wahldaten-CSV → `wahlen` |
 | `fetch_ep.py` | EU-Parlament von HowTheyVote.eu. Ohne `--schreiben` Trockenlauf (abrufen, prüfen, zählen), `--alles` auch bei unverändertem Export, `--ordner PFAD` liest einen entpackten Export. Leser in `scripts/lib/ep.py` |
 | `uebersetze_ep_titel.py` | Deutsche Titel der EU-Abstimmungen, `--probelauf` speichert nichts |
+| `import_regionen.py` | Verwaltungsgebiete VG250 (BKG, dl-de/by-2-0) → `regionen`, Einwohner und Fläche → `regionaldaten`, Gemeinde-GeoJSON je Land für die App (`--karte 10 --karten-dir ...`). Eingabe drei GeoJSON in WGS84 aus dem GeoPackage (ogr2ogr, Anleitung im Dateikopf). Ohne `--schreiben` Trockenlauf. Jährlich von Hand nach dem neuen Gebietsstand. Leser in `scripts/lib/regionen.py` |
 | `fetch_strom.py` | Strompreise von energy-charts.info. Ohne `--schreiben` Trockenlauf, `--tage N` rückwirkend, `--von/--bis` Altbestand in Monatsstücken, `--morgen-noetig` für die Läufe am Mittag. 3 s Pause zwischen Zonen, wiederholt bei 429. Leser und Rechenregeln in `scripts/lib/strom.py` |
 | `import_wahl_amtlich.py` | Amtliche Kreisergebnisse von Bundestags- und Europawahl (Dateien der Bundeswahlleiterin) und von Landtagswahlen (`state JJJJ --land NN`, je Wahl ein Leser in `LAENDER`) → `wahlen`. Ohne `--schreiben` nur Prüfung und Vergleich; schreibt nur bei bestandenen Prüfungen (Zahl der Kreise, Summen gegen die amtliche Gesamtzeile). `--auto` für Cron (Fragment: `config/wahl-amtlich.cron.fragment`, eingebaut seit 24.11.2026). Leser in `scripts/lib/wahl_amtlich.py` |
 | `import_world_indicators.py` | World-Bank-artige Indikatoren → `world_indicators` |
