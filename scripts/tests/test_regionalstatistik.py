@@ -56,6 +56,7 @@ def test_zeitpunkte():
     assert rs.zeitpunkt_aus("31.12.2024", "06-30") == date(2024, 12, 31)
     assert rs.zeitpunkt_aus("Juni 2024", "12-31") == date(2024, 6, 30)
     assert rs.zeitpunkt_aus("2024-02", "12-31") == date(2024, 2, 29)
+    assert rs.zeitpunkt_aus("2019-12-31", "06-30") == date(2019, 12, 31)
     assert rs.zeitpunkt_aus("Quartal", "12-31") is None
 
 
@@ -76,13 +77,45 @@ def test_pruefung_und_db_zeilen():
 
 
 def test_adressen_und_konfiguration():
-    url = rs.url_tabelle("https://www.regionalstatistik.de/genesisws/rest/2020/", BEV, land="10", bis_jahr=2024)
-    assert url.startswith("https://www.regionalstatistik.de/genesisws/rest/2020/data/tablefile?")
-    assert "name=12411-01-01-5" in url and "regionalkey=10%2A" in url and "format=ffcsv" in url and "password" not in url
-    assert "username=u&password=p" in rs.url_tabelle("b", BEV, kennung=("u", "p"))
+    url, formular = rs.anfrage_tabelle("https://www.regionalstatistik.de/genesisws/rest/2020/", BEV, land="10", bis_jahr=2024)
+    assert url == "https://www.regionalstatistik.de/genesisws/rest/2020/data/tablefile"
+    assert formular["name"] == "12411-01-01-5" and formular["regionalkey"] == "10*" and formular["format"] == "ffcsv"
+    assert formular["endyear"] == 2024 and "password" not in formular
+    assert rs.anfrage_tabelle("b", BEV, kennung=("u", "p"))[1]["password"] == "p"
+    assert rs.anfrage_katalog("b/", "13111*") == ("b/catalogue/tables", {"selection": "13111*", "area": "all", "pagelength": 100, "language": "de"})
     assert rs.kopf_kennung("u", "p") == {"username": "u", "password": "p"}
     konfig = Path(rs.__file__).resolve().parent.parent / "config" / "regionalstatistik.json"
     tabellen = rs.lies_konfiguration(konfig.read_text(encoding="utf-8"))
     assert {t.kennzahl for t in tabellen} >= {"einwohner", "beschaeftigte_ao"}
     assert all(t.ebene in ("kreis", "gemeinde") for t in tabellen)
     assert rs.katalog_eintraege('{"List": [{"Code": "13111-01-03-5", "Content": "Beschäftigte\\nGemeinden"}]}') == [("13111-01-03-5", "Beschäftigte Gemeinden")]
+
+
+# So liefert GENESIS seit 2025: ISO-Datum, Insgesamt mit leerem Code, NAT als weiteres Merkmal, als ZIP
+NEU = """statistics_code;statistics_label;time_code;time_label;time;1_variable_code;1_variable_label;1_variable_attribute_code;1_variable_attribute_label;2_variable_code;2_variable_label;2_variable_attribute_code;2_variable_attribute_label;3_variable_code;3_variable_label;3_variable_attribute_code;3_variable_attribute_label;value_variable_code;value_variable_label;value_unit;value;value_q
+13111;Beschaeftigte;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbruecken;GES;Geschlecht;;Insgesamt;NAT;Nationalitaet;;Insgesamt;ERW032;Beschaeftigte;Anzahl;120000;
+13111;Beschaeftigte;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbruecken;GES;Geschlecht;;Insgesamt;NAT;Nationalitaet;NATA;Auslaender;ERW032;Beschaeftigte;Anzahl;20000;
+13111;Beschaeftigte;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbruecken;GES;Geschlecht;GESW;weiblich;NAT;Nationalitaet;;Insgesamt;ERW032;Beschaeftigte;Anzahl;55000;
+"""
+
+
+def test_zip_iso_datum_und_leerer_code_fuer_insgesamt():
+    import io
+    import zipfile
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        z.writestr("13111-01-03-5_flat.csv", NEU.encode("utf-8"))
+    roh = puffer.getvalue()
+    assert rs.entpacke(roh) == NEU.encode("utf-8")
+    assert rs.entpacke(b"abc") == b"abc"
+    tab = rs.Tabelle(code="13111-01-03-5", kennzahl="beschaeftigte_ao", ebene="gemeinde", stichtag="06-30", merkmale={"GES": "", "NAT": ""})
+    werte = rs.auswahl(rs.lies_ffcsv(roh, tab.stichtag), tab, "10")
+    assert [(m.ags, m.zeitpunkt, m.wert) for m in werte] == [("10041100", date(2025, 6, 30), 120000.0)]
+
+
+def test_konfiguration_geprueft():
+    konfig = Path(rs.__file__).resolve().parent.parent / "config" / "regionalstatistik.json"
+    tabellen = {t.code: t for t in rs.lies_konfiguration(konfig.read_text(encoding="utf-8"))}
+    assert set(tabellen) == {"12411-01-01-5", "13111-01-03-5", "13111-07-05-4"}
+    assert all(t.geprueft for t in tabellen.values())
+    assert tabellen["13111-07-05-4"].merkmale == {"GES": "", "NAT": "", "WZ08S1": "WZ08-C"}

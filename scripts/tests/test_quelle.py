@@ -130,6 +130,21 @@ def test_abrufen_wiederholt_bei_429_und_legt_roh_ab(tmp_path):
     assert dateien[0].read_bytes() == daten
 
 
+def test_abrufen_mit_formular_schickt_post(tmp_path):
+    gesehen = []
+
+    def oeffnen(req, timeout):
+        gesehen.append((req.get_method(), req.data, dict(req.header_items())))
+        return _Antwort(b"ok")
+
+    with Lauf("test-quelle", roh_dir=tmp_path, oeffnen=oeffnen) as lauf:
+        assert lauf.abrufen("https://x/tablefile", formular={"name": "12411-01-01-5", "regionalkey": "10*"}) == b"ok"
+        lauf.abrufen("https://x/get")
+    assert gesehen[0][0] == "POST" and gesehen[0][1] == b"name=12411-01-01-5&regionalkey=10%2A"
+    assert gesehen[0][2]["Content-type"] == "application/x-www-form-urlencoded"
+    assert gesehen[1][0] == "GET" and gesehen[1][1] is None
+
+
 def test_abrufen_gibt_bei_404_sofort_auf(tmp_path):
     aufrufe = []
 

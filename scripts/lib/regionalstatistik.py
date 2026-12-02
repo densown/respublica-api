@@ -7,6 +7,11 @@ breites Format mit einer Wertspalte je Merkmal (``Zeit``, ``1_Auspraegung_Code``
 ``BEVSTD__Bevoelkerungsstand__Anzahl``). Beide kommen vor, deshalb liest
 ``lies_ffcsv`` beide und gibt dieselben Messwerte zurueck.
 
+Abruf: Der Webservice nimmt seit 2025 nur noch POST mit Formulardaten an
+(GET gibt 405), deshalb liefern ``anfrage_tabelle`` und ``anfrage_katalog``
+Adresse und Formular getrennt. Tabellen kommen trotz ``compress=false`` als
+ZIP mit einer CSV darin; ``entpacke`` holt sie heraus.
+
 Regionale Schluessel in der Datenbank: Land zwei Stellen (``10``), Kreis fuenf
 (``10041``), Gemeinde acht (``10041100``); ``DG`` ist Deutschland gesamt und
 wird uebersprungen. Qualitaetszeichen statt Wert (``-``, ``.``, ``...``, ``x``,
@@ -20,6 +25,7 @@ import csv
 import io
 import json
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import date
 from collections.abc import Iterable
@@ -83,10 +89,10 @@ def lies_konfiguration(text: str) -> list[Tabelle]:
 
 # --- Adressen -------------------------------------------------------------
 
-def url_tabelle(basis: str, tabelle: Tabelle, *, land: str | None = None, bis_jahr: int | None = None,
-                kennung: tuple[str, str] | None = None) -> str:
-    """Adresse fuer data/tablefile im ffcsv. Die Kennung gehoert in die Kopfzeilen
-    (``kopf_kennung``); nur wer ``kennung`` mitgibt, bekommt sie in die Adresse (aeltere GENESIS-Stufen)."""
+def anfrage_tabelle(basis: str, tabelle: Tabelle, *, land: str | None = None, bis_jahr: int | None = None,
+                    kennung: tuple[str, str] | None = None) -> tuple[str, dict[str, Any]]:
+    """Adresse und Formular fuer data/tablefile im ffcsv (POST). Die Kennung gehoert in die
+    Kopfzeilen (``kopf_kennung``); nur wer ``kennung`` mitgibt, bekommt sie ins Formular."""
     q: dict[str, Any] = {
         "name": tabelle.code, "area": "all", "format": "ffcsv", "compress": "false",
         "startyear": tabelle.ab_jahr, "language": "de",
@@ -97,11 +103,11 @@ def url_tabelle(basis: str, tabelle: Tabelle, *, land: str | None = None, bis_ja
         q["regionalkey"] = f"{land}*"
     if kennung:
         q["username"], q["password"] = kennung
-    return f"{basis.rstrip('/')}/data/tablefile?{urlencode(q)}"
+    return f"{basis.rstrip('/')}/data/tablefile", q
 
 
-def url_katalog(basis: str, muster: str) -> str:
-    return f"{basis.rstrip('/')}/catalogue/tables?{urlencode({'selection': muster, 'area': 'all', 'pagelength': 100, 'language': 'de'})}"
+def anfrage_katalog(basis: str, muster: str) -> tuple[str, dict[str, Any]]:
+    return f"{basis.rstrip('/')}/catalogue/tables", {"selection": muster, "area": "all", "pagelength": 100, "language": "de"}
 
 
 def kopf_kennung(benutzer: str, passwort: str) -> dict[str, str]:
@@ -110,7 +116,19 @@ def kopf_kennung(benutzer: str, passwort: str) -> dict[str, str]:
 
 # --- Lesen ----------------------------------------------------------------
 
+def entpacke(daten: bytes | str) -> bytes | str:
+    """ZIP (beginnt mit PK) -> Inhalt der ersten Datei darin; alles andere unveraendert."""
+    if isinstance(daten, bytes) and daten[:4] == b"PK\x03\x04":
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            namen = [n for n in z.namelist() if not n.endswith("/")]
+            if not namen:
+                raise FormatFehler("ZIP ohne Datei")
+            return z.read(namen[0])
+    return daten
+
+
 def _text(daten: bytes | str) -> str:
+    daten = entpacke(daten)
     if isinstance(daten, str):
         return daten
     for enc in ("utf-8-sig", "cp1252"):
@@ -154,8 +172,11 @@ def _zahl(s: str) -> tuple[float | None, str | None]:
 
 
 def zeitpunkt_aus(zeit: str, stichtag: str) -> date | None:
-    """"2024" -> Stichtag des Jahres; "31.12.2024" -> dieser Tag; "Juni 2024" -> Monatsende."""
+    """"2024" -> Stichtag des Jahres; "31.12.2024" oder "2024-12-31" -> dieser Tag; "Juni 2024" -> Monatsende."""
     z = (zeit or "").strip()
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", z)
+    if m:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", z)
     if m:
         return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))

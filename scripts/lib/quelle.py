@@ -36,6 +36,7 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -172,17 +173,24 @@ class Lauf:
         *,
         name: str | None = None,
         kopf: dict[str, str] | None = None,
+        formular: dict[str, Any] | None = None,
         timeout: int = 120,
         versuche: int = VERSUCHE,
     ) -> bytes:
         """GET mit Wiederholung bei 429 und 5xx. Legt die Rohantwort ab, wenn ``name`` gesetzt ist.
 
-        Schluessel gehoeren in ``kopf`` (Header), nicht in die Adresse: die
-        Adresse steht im Log.
+        Mit ``formular`` geht die Anfrage als POST mit Formulardaten
+        (application/x-www-form-urlencoded), etwa fuer GENESIS, das seit 2025
+        nur noch POST annimmt. Schluessel gehoeren in ``kopf`` (Header), nicht
+        in die Adresse: die Adresse steht im Log.
         """
         headers = {"User-Agent": USER_AGENT, **(kopf or {})}
+        body = None
+        if formular is not None:
+            body = urllib.parse.urlencode(formular).encode("utf-8")
+            headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
         for versuch in range(versuche):
-            req = urllib.request.Request(url, headers=headers)
+            req = urllib.request.Request(url, data=body, headers=headers, method="POST" if body is not None else "GET")
             try:
                 with self._oeffnen(req, timeout=timeout) as resp:
                     daten = resp.read()
