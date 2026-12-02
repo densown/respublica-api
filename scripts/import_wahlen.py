@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
 """Import GERDA CSVs from /mnt/data/wahlen/ into wahlen (respublica_gesetze).
 
+Ebene kreis (Vorgabe, unveraendert):
 - federal: Kreisebene aus county_code, keine Aggregation.
 - state / municipal / european: nur aggregierte Kreiszeilen (ags = erste 5 Stellen der AGS),
   Gemeinde-Rohdaten werden nicht eingefuegt.
 - mayoral: winner_party, winner_voteshare, election_type, round aus CSV.
+
+Ebene gemeinde (seit Migration 025, Spalte wahlen.ebene), fuer den Gemeindeatlas:
+- state / municipal / european und die Gemeindedateien der Bundestagswahl
+  (Spalte ags mit 8 Stellen, kein county_code) werden je Gemeinde geschrieben,
+  ohne Aggregation, nur fuer das gewaehlte Land (--land 10).
+- Harmonisierte Dateien ("harm" im Namen) zuerst, bei gleichem Schluessel
+  gewinnt die erste Zeile (INSERT IGNORE), wie bei federal.
+
+    import_wahlen.py                                   Kreise, alle Dateien (wie bisher)
+    import_wahlen.py --ebene gemeinde --land 10        Gemeinden im Saarland
+    ... --trockenlauf                                   nur zaehlen, nichts schreiben
 """
 from __future__ import annotations
 
@@ -46,13 +58,13 @@ ROUND_ALIASES = {
 
 INSERT_SQL = """
 INSERT IGNORE INTO wahlen (
-  typ, ags, ags_name, election_year, election_date, state, state_name, county,
+  typ, ags, ebene, ags_name, election_year, election_date, state, state_name, county,
   eligible_voters, number_voters, valid_votes, invalid_votes, turnout,
   cdu_csu, spd, gruene, fdp, linke_pds, afd, bsw, npd, freie_waehler, piraten, die_partei,
   other, far_right, far_left, winning_party,
   winner_party, winner_voteshare, election_type, round
 ) VALUES (
-  %(typ)s, %(ags)s, %(ags_name)s, %(election_year)s, %(election_date)s, %(state)s, %(state_name)s, %(county)s,
+  %(typ)s, %(ags)s, %(ebene)s, %(ags_name)s, %(election_year)s, %(election_date)s, %(state)s, %(state_name)s, %(county)s,
   %(eligible_voters)s, %(number_voters)s, %(valid_votes)s, %(invalid_votes)s, %(turnout)s,
   %(cdu_csu)s, %(spd)s, %(gruene)s, %(fdp)s, %(linke_pds)s, %(afd)s, %(bsw)s, %(npd)s, %(freie_waehler)s, %(piraten)s, %(die_partei)s,
   %(other)s, %(far_right)s, %(far_left)s, %(winning_party)s,
@@ -111,6 +123,62 @@ def norm_ags5(x) -> str:
     if len(s) <= 5:
         return s.zfill(5)[:5]
     return s.zfill(8)[:5]
+
+
+def norm_ags8(x) -> str | None:
+    """Gemeindeschluessel mit 8 Stellen; GERDA liefert ihn teils als Zahl (fuehrende Null fehlt)."""
+    if x is None or (isinstance(x, float) and pd.isna(x)):
+        return None
+    s = str(x).strip()
+    if s.endswith(".0") and s[:-2].isdigit():
+        s = s[:-2]
+    if not s.isdigit() or len(s) > 8:
+        return None
+    return s.zfill(8)
+
+
+def gemeinde_frame(df: pd.DataFrame, typ: str, land: str) -> pd.DataFrame:
+    """Zeilen je Gemeinde eines Landes, ohne Aggregation (Ebene gemeinde)."""
+    df = ensure_party_columns(df)
+    if "ags" not in df.columns:
+        raise ValueError("Gemeindeebene braucht Spalte ags")
+    out = []
+    for _, r in df.iterrows():
+        ags = norm_ags8(r.get("ags"))
+        if not ags or not ags.startswith(land):
+            continue
+        rd = parse_round_mayoral(r.get("round")) if "round" in df.columns else None
+        row = {
+            "typ": typ,
+            "ags": ags,
+            "ebene": "gemeinde",
+            "ags_name": str(r.get("ags_name")).strip() if "ags_name" in df.columns and pd.notna(r.get("ags_name")) else None,
+            "election_year": to_int(r.get("election_year")),
+            "election_date": parse_date(r.get("election_date")) if "election_date" in df.columns else None,
+            "state": land,
+            "state_name": r.get("state_name") if "state_name" in df.columns and pd.notna(r.get("state_name")) else None,
+            "county": ags[:5],
+            "eligible_voters": to_int(r.get("eligible_voters")),
+            "number_voters": to_int(r.get("number_voters")),
+            "valid_votes": to_int(r.get("valid_votes")),
+            "invalid_votes": to_int(r.get("invalid_votes")),
+            "turnout": to_float(r.get("turnout")),
+            "election_type": (str(r.get("election_type") or ""))[:50] if "election_type" in df.columns and pd.notna(r.get("election_type")) else "",
+            "round": rd if rd is not None else 0,
+            "far_right": to_float(r.get("far_right")) if "far_right" in df.columns else None,
+            "far_left": to_float(r.get("far_left")) if "far_left" in df.columns else None,
+            "winner_party": None,
+            "winner_voteshare": None,
+        }
+        if row["election_year"] is None:
+            continue
+        if row["turnout"] is None and row["eligible_voters"] and row["number_voters"] is not None:
+            row["turnout"] = row["number_voters"] / row["eligible_voters"]
+        for c in PARTY_COLS:
+            row[c] = to_float(r.get(c)) if c in df.columns else None
+        compute_other_and_winner(row)
+        out.append(row)
+    return pd.DataFrame(out)
 
 
 def ensure_party_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -367,6 +435,7 @@ def df_to_rows(df: pd.DataFrame):
             d["round"] = 0
         if d.get("election_type") is None:
             d["election_type"] = ""
+        d.setdefault("ebene", "kreis")
         rows.append(d)
     return rows
 
@@ -409,12 +478,73 @@ def federal_sort_key(p: Path):
     return (pref, p.name)
 
 
+def gemeinde_dateien(all_csv):
+    """Dateien mit Gemeindezeilen: state, municipal, european und federal ohne county_code; harm zuerst."""
+    aus = []
+    for p in all_csv:
+        typ, _ = classify_csv(p)
+        if typ in ("state", "municipal", "european"):
+            aus.append((typ, p))
+        elif typ == "federal":
+            header = pd.read_csv(p, nrows=0, low_memory=False)
+            if "county_code" not in header.columns and "ags" in header.columns:
+                aus.append((typ, p))
+    return sorted(aus, key=lambda tp: federal_sort_key(tp[1]))
+
+
+def import_gemeinden(conn, all_csv, land: str, trockenlauf: bool):
+    total_inserts = total_errors = total_rows = 0
+    for typ, p in gemeinde_dateien(all_csv):
+        raw = pd.read_csv(p, low_memory=False)
+        df = gemeinde_frame(raw, typ, land)
+        rows = df_to_rows(df)
+        jahre = sorted({r["election_year"] for r in rows})
+        print(f"{typ} {p.name}: {len(rows)} Gemeindezeilen, Jahre {jahre[0] if jahre else '-'} bis {jahre[-1] if jahre else '-'}")
+        total_rows += len(rows)
+        if trockenlauf or not rows:
+            continue
+        ins, err = insert_rows(conn, rows)
+        total_inserts += ins
+        total_errors += err
+    return total_rows, total_inserts, total_errors
+
+
 def main():
-    if not WAHlen_DIR.is_dir():
-        print("Fehlt: %s" % WAHlen_DIR, file=sys.stderr)
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--ebene", choices=("kreis", "gemeinde"), default="kreis")
+    ap.add_argument("--land", help="Land (2 Stellen), Pflicht bei --ebene gemeinde")
+    ap.add_argument("--dir", type=Path, default=WAHlen_DIR, help="Ordner mit den GERDA-CSVs")
+    ap.add_argument("--trockenlauf", action="store_true", help="nur lesen und zaehlen")
+    args = ap.parse_args()
+    wahlen_dir = args.dir
+
+    if not wahlen_dir.is_dir():
+        print("Fehlt: %s" % wahlen_dir, file=sys.stderr)
         sys.exit(1)
 
-    all_csv = sorted(WAHlen_DIR.glob("*.csv"))
+    all_csv = sorted(wahlen_dir.glob("*.csv"))
+
+    if args.ebene == "gemeinde":
+        if not args.land or not (len(args.land) == 2 and args.land.isdigit()):
+            print("--ebene gemeinde braucht --land mit 2 Stellen", file=sys.stderr)
+            sys.exit(2)
+        conn = None if args.trockenlauf else get_db()
+        try:
+            rows, ins, err = import_gemeinden(conn, all_csv, args.land, args.trockenlauf)
+        finally:
+            if conn is not None:
+                conn.close()
+        print(("Trockenlauf: %d Gemeindezeilen gelesen" % rows) if args.trockenlauf else ("Neu eingefuegt: %d von %d Zeilen" % (ins, rows)))
+        if err:
+            print("%d Insert-Fehler, Import unvollstaendig" % err, file=sys.stderr)
+            sys.exit(1)
+        return
+
+    if args.trockenlauf:
+        print("Trockenlauf gibt es nur fuer --ebene gemeinde", file=sys.stderr)
+        sys.exit(2)
     federal_files = sorted(
         [p for p in all_csv if classify_csv(p)[0] == "federal"],
         key=federal_sort_key,
