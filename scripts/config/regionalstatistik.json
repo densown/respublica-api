@@ -1,0 +1,35 @@
+{
+  "_hinweis": "Tabellen der Regionaldatenbank fuer import_regionalstatistik.py. 'geprueft' erst auf true, wenn der Code im Katalog (--katalog 13111*) bestaetigt und ein Trockenlauf durch ist. 'merkmale' waehlt Auspraegungen (Code -> Wert), z. B. nur Insgesamt statt je Geschlecht. 'stichtag' ergaenzt Jahresangaben zum Datum.",
+  "tabellen": [
+    {
+      "tabelle": "12411-01-01-5",
+      "kennzahl": "einwohner",
+      "ebene": "gemeinde",
+      "stichtag": "12-31",
+      "merkmale": {"GES": "GESAMT"},
+      "ab_jahr": 1995,
+      "geprueft": false,
+      "hinweis": "Bevoelkerungsstand nach Geschlecht, Stichtag 31.12., Gemeinden. Zeitreihe fuer den Zeitschieber; der juengste Stand kommt aus VG250-EW."
+    },
+    {
+      "tabelle": "13111-01-03-5",
+      "kennzahl": "beschaeftigte_ao",
+      "ebene": "gemeinde",
+      "stichtag": "06-30",
+      "merkmale": {"GES": "GESAMT"},
+      "ab_jahr": 2008,
+      "geprueft": false,
+      "hinweis": "Sozialversicherungspflichtig Beschaeftigte am Arbeitsort, 30.06., Gemeinden. Code vor dem ersten Lauf im Katalog pruefen (13111-01-03-4 ist die Kreisfassung)."
+    },
+    {
+      "tabelle": "13111-07-01-4",
+      "kennzahl": "beschaeftigte_industrie_ao",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "merkmale": {"WZ08V2": "WZ08-C"},
+      "ab_jahr": 2008,
+      "geprueft": false,
+      "hinweis": "Beschaeftigte am Arbeitsort nach Wirtschaftsabschnitten, Kreise; Abschnitt C = Verarbeitendes Gewerbe. Code und Merkmalscode ungeprueft."
+    }
+  ]
+}
