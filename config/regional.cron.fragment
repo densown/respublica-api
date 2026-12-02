@@ -16,3 +16,6 @@
 # Gemeindefinanzen (Migration 026): Schulden und Kassenkredite je Einwohner aus 71327-Z-05.
 # Jaehrliche Statistik, monatlich am 3. um 05:45 UTC nach der Regionaldatenbank; ueberschreibt nur Geaendertes.
 45 5 3 * * root cd /root/apps/gesetze && .venv/bin/python3 scripts/import_gemeindefinanzen.py --land 10 --schreiben >> /root/apps/gesetze/logs/cron.log 2>&1
+# Energie (Migration 027): Marktstammdatenregister, Gesamtexport rund 3 GB, nur das juengste ZIP bleibt
+# unter data/raw/mastr/. Monatlich am 4. um 03:30 UTC (nachts, der Download dauert einige Minuten).
+30 3 4 * * root cd /root/apps/gesetze && .venv/bin/python3 scripts/import_mastr.py --land 10 --schreiben >> /root/apps/gesetze/logs/cron.log 2>&1
