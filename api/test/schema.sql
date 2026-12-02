@@ -515,6 +515,7 @@ CREATE TABLE `wahlen` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `typ` enum('federal','state','municipal','european','mayoral') NOT NULL,
   `ags` varchar(20) NOT NULL,
+  `ebene` enum('kreis','gemeinde') NOT NULL DEFAULT 'kreis',
   `ags_name` varchar(200) DEFAULT NULL,
   `election_year` int(11) NOT NULL,
   `election_date` date DEFAULT NULL,
@@ -1067,4 +1068,61 @@ CREATE TABLE `schnappschuesse` (
   `quelle_id` int(11) DEFAULT NULL,
   `erzeugt_am` datetime NOT NULL,
   PRIMARY KEY (`schluessel`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 025: Regionaldaten (migrations/025_regional.sql)
+CREATE TABLE `regionen` (
+  `ags` varchar(8) NOT NULL,
+  `ebene` enum('land','kreis','gemeinde') NOT NULL,
+  `name` varchar(120) NOT NULL,
+  `name_kurz` varchar(80) DEFAULT NULL,
+  `typ` varchar(40) DEFAULT NULL,
+  `land` char(2) NOT NULL,
+  `kreis` varchar(5) DEFAULT NULL,
+  `flaeche_km2` decimal(10,2) DEFAULT NULL,
+  `einwohner` int(10) unsigned DEFAULT NULL,
+  `einwohner_stand` date DEFAULT NULL,
+  `lat` decimal(8,5) DEFAULT NULL,
+  `lon` decimal(8,5) DEFAULT NULL,
+  `gueltig_ab` date DEFAULT NULL,
+  `gueltig_bis` date DEFAULT NULL,
+  `quelle_id` int(11) DEFAULT NULL,
+  `abgerufen_am` datetime NOT NULL,
+  PRIMARY KEY (`ags`),
+  KEY `idx_regionen_land_ebene` (`land`,`ebene`),
+  KEY `idx_regionen_kreis` (`kreis`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `kennzahlen` (
+  `slug` varchar(60) NOT NULL,
+  `name_de` varchar(120) NOT NULL,
+  `name_en` varchar(120) NOT NULL,
+  `einheit` varchar(20) NOT NULL,
+  `dezimalen` tinyint(4) NOT NULL DEFAULT 1,
+  `takt` enum('monat','quartal','jahr','stichtag') NOT NULL,
+  `ebene_min` enum('kreis','gemeinde') NOT NULL,
+  `bereich` varchar(30) NOT NULL,
+  `quelle_slug` varchar(50) NOT NULL,
+  `beschreibung_de` varchar(500) DEFAULT NULL,
+  `beschreibung_en` varchar(500) DEFAULT NULL,
+  `sortierung` smallint(6) NOT NULL DEFAULT 100,
+  `aktiv` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`slug`),
+  KEY `idx_kennzahlen_bereich` (`bereich`,`sortierung`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `regionaldaten` (
+  `ags` varchar(8) NOT NULL,
+  `kennzahl` varchar(60) NOT NULL,
+  `zeitpunkt` date NOT NULL,
+  `wert` decimal(16,4) DEFAULT NULL,
+  `wert_status` char(1) DEFAULT NULL,
+  `quelle_id` int(11) DEFAULT NULL,
+  `abgerufen_am` datetime NOT NULL,
+  PRIMARY KEY (`ags`,`kennzahl`,`zeitpunkt`),
+  KEY `idx_regionaldaten_kennzahl_zeit` (`kennzahl`,`zeitpunkt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `plz_gemeinden` (
+  `plz` char(5) NOT NULL,
+  `ags` varchar(8) NOT NULL,
+  PRIMARY KEY (`plz`,`ags`),
+  KEY `idx_plz_ags` (`ags`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

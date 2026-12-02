@@ -50,6 +50,24 @@ const DE_STATES = [
   { code: "16", name: "Thüringen" },
 ];
 
+/**
+ * Ebene der Zeilen: 'kreis' (Vorgabe, alle Daten bis Migration 025) oder
+ * 'gemeinde' (8-stellige AGS, Gemeindeatlas). Ohne Angabe bleibt alles wie
+ * vor 025: nur Kreise.
+ */
+function wahlenParseEbene(raw) {
+  const e = String(raw || "kreis").trim().toLowerCase();
+  return e === "gemeinde" || e === "kreis" ? e : null;
+}
+
+/** Laenderschluessel (zwei Stellen) als Filter ueber den Anfang der AGS, mit Ausgleich fuer Werte ohne fuehrende Null. */
+function wahlenLandClause(raw) {
+  const land = String(raw || "").trim();
+  if (!land) return null;
+  if (!/^(0[1-9]|1[0-6])$/.test(land)) return false;
+  return { sql: "LEFT(LPAD(ags, IF(LENGTH(ags) IN (4, 7), LENGTH(ags) + 1, LENGTH(ags)), '0'), 2) = ?", params: [land] };
+}
+
 function wahlenParseTyp(raw) {
   const t = String(raw || "").trim().toLowerCase();
   return WAHlen_TYP_SET.has(t) ? t : null;
@@ -58,8 +76,10 @@ function wahlenParseTyp(raw) {
 function wahlenAgsClause(param) {
   const s = String(param || "").trim();
   if (!s) return null;
+  // Acht Stellen: eine Gemeinde, genau diese Zeilen. Sonst der Kreis (auch ueber alte Schreibweisen).
+  if (/^\d{8}$/.test(s)) return { sql: "(ags = ? AND ebene = 'gemeinde')", params: [s] };
   const five = s.length >= 5 ? s.slice(0, 5) : s;
-  return { sql: "(ags = ? OR LEFT(ags, 5) = ?)", params: [s, five] };
+  return { sql: "(ags = ? OR LEFT(ags, 5) = ?) AND ebene = 'kreis'", params: [s, five] };
 }
 
 function wahlenRowToElection(r) {
@@ -97,13 +117,14 @@ router.get("/wahlen/types", (_req, res) => {
 
 router.get("/wahlen/years", asyncHandler(async (req, res) => {
   const typ = wahlenParseTyp(req.query.typ);
-  if (!typ) {
+  const ebene = wahlenParseEbene(req.query.ebene);
+  if (!typ || !ebene) {
     res.status(400).json({ error: "typ erforderlich oder ungültig" });
     return;
   }
   const [rows] = await getPool().query(
-    "SELECT DISTINCT election_year FROM wahlen WHERE typ = ? ORDER BY election_year ASC",
-    [typ],
+    "SELECT DISTINCT election_year FROM wahlen WHERE typ = ? AND ebene = ? ORDER BY election_year ASC",
+    [typ, ebene],
   );
   res.json(rows.map((r) => r.election_year));
 }));
@@ -126,12 +147,24 @@ router.get("/wahlen/map", asyncHandler(async (req, res) => {
     res.status(400).json({ error: "metric ungültig" });
     return;
   }
+  const ebene = wahlenParseEbene(req.query.ebene);
+  const land = wahlenLandClause(req.query.land);
+  if (!ebene || land === false) {
+    res.status(400).json({ error: "ebene (kreis oder gemeinde) oder land (zweistellig) ungültig" });
+    return;
+  }
+  const params = [typ, year, ebene];
+  let wo = "typ = ? AND election_year = ? AND ebene = ?";
+  if (land) {
+    wo += ` AND ${land.sql}`;
+    params.push(...land.params);
+  }
   const [rows] = await getPool().query(
     `SELECT ags, ags_name, winning_party, turnout,
             cdu_csu, spd, gruene, fdp, linke_pds, afd, bsw, npd,
             freie_waehler, piraten, die_partei, other
-     FROM wahlen WHERE typ = ? AND election_year = ?`,
-    [typ, year],
+     FROM wahlen WHERE ${wo}`,
+    params,
   );
   const out = rows.map((r) => {
     let value = null;
@@ -160,7 +193,7 @@ router.get("/wahlen/timeseries", asyncHandler(async (req, res) => {
     res.status(400).json({ error: "ags, typ und party erforderlich" });
     return;
   }
-  const sql = `SELECT election_year AS year, \`${requireIdent(party, WAHlen_NUM_COLS)}\` AS value FROM wahlen WHERE typ = ? AND ${clause.sql} ORDER BY election_year ASC`;
+  const sql = `SELECT election_year AS year, \`${requireIdent(party, WAHlen_NUM_COLS)}\` AS value FROM wahlen WHERE typ = ? AND ebene = 'kreis' AND ${clause.sql} ORDER BY election_year ASC`;
   const [rows] = await getPool().query(sql, [typ, ...clause.params]);
   const out = rows.map((r) => ({
     year: r.year,
@@ -185,7 +218,7 @@ router.get("/wahlen/compare", asyncHandler(async (req, res) => {
   for (const ags of agsList) {
     const clause = wahlenAgsClause(ags);
     if (!clause) continue;
-    const sql = `SELECT election_year AS year, ags_name, \`${requireIdent(party, WAHlen_NUM_COLS)}\` AS value FROM wahlen WHERE typ = ? AND ${clause.sql} ORDER BY election_year ASC`;
+    const sql = `SELECT election_year AS year, ags_name, \`${requireIdent(party, WAHlen_NUM_COLS)}\` AS value FROM wahlen WHERE typ = ? AND ebene = 'kreis' AND ${clause.sql} ORDER BY election_year ASC`;
     const [rows] = await pool.query(sql, [typ, ...clause.params]);
     const name = rows.length ? rows[rows.length - 1].ags_name : null;
     regions.push({
@@ -211,7 +244,7 @@ router.get("/wahlen/scatter", asyncHandler(async (req, res) => {
     requireIdent(x, WAHlen_NUM_COLS) +
     "` AS x, `" +
     requireIdent(y, WAHlen_NUM_COLS) +
-    "` AS y FROM wahlen WHERE typ = ? AND election_year = ?";
+    "` AS y FROM wahlen WHERE typ = ? AND election_year = ? AND ebene = 'kreis'";
   const [rows] = await getPool().query(sql, [typ, year]);
   const out = rows
     .filter((r) => r.x != null && r.y != null)
@@ -238,7 +271,7 @@ router.get("/wahlen/ranking", asyncHandler(async (req, res) => {
   const sql =
     "SELECT ags, ags_name, state_name, `" +
     requireIdent(party, WAHlen_NUM_COLS) +
-    "` AS value FROM wahlen WHERE typ = ? AND election_year = ? AND `" +
+    "` AS value FROM wahlen WHERE typ = ? AND election_year = ? AND ebene = 'kreis' AND `" +
     requireIdent(party, WAHlen_NUM_COLS) +
     "` IS NOT NULL ORDER BY `" +
     requireIdent(party, WAHlen_NUM_COLS) +
@@ -270,10 +303,10 @@ router.get("/wahlen/change", asyncHandler(async (req, res) => {
     SELECT a.ags, a.ags_name, a.state_name,
            a.\`${requireIdent(col, WAHlen_NUM_COLS)}\` AS v_from, b.\`${requireIdent(col, WAHlen_NUM_COLS)}\` AS v_to
     FROM wahlen a
-    INNER JOIN wahlen b ON a.typ = b.typ AND a.ags = b.ags
+    INNER JOIN wahlen b ON a.typ = b.typ AND a.ags = b.ags AND a.ebene = b.ebene
         AND IFNULL(a.election_type,'') = IFNULL(b.election_type,'')
         AND IFNULL(a.round,0) = IFNULL(b.round,0)
-    WHERE a.typ = ? AND a.election_year = ? AND b.election_year = ?
+    WHERE a.typ = ? AND a.election_year = ? AND b.election_year = ? AND a.ebene = 'kreis'
       AND a.\`${requireIdent(col, WAHlen_NUM_COLS)}\` IS NOT NULL AND b.\`${requireIdent(col, WAHlen_NUM_COLS)}\` IS NOT NULL
   `;
   const [rows] = await getPool().query(sql, [typ, fromY, toY]);
@@ -327,7 +360,7 @@ router.get("/wahlen/national-average", asyncHandler(async (req, res) => {
   const sql = `
     SELECT election_year AS year, ${gewichtetSql(party)} AS value
     FROM wahlen
-    WHERE typ = ? AND \`${requireIdent(party, WAHlen_NUM_COLS)}\` IS NOT NULL
+    WHERE typ = ? AND ebene = 'kreis' AND \`${requireIdent(party, WAHlen_NUM_COLS)}\` IS NOT NULL
     GROUP BY election_year
     ORDER BY election_year ASC
   `;
@@ -354,7 +387,7 @@ router.get("/wahlen/gesamt", asyncHandler(async (req, res) => {
     return;
   }
   const params = [typ, year];
-  let wo = "typ = ? AND election_year = ?";
+  let wo = "typ = ? AND election_year = ? AND ebene = 'kreis'";
   if (state) {
     wo += " AND LEFT(LPAD(ags, IF(LENGTH(ags) IN (4, 7), LENGTH(ags) + 1, LENGTH(ags)), '0'), 2) = ?";
     params.push(state);
@@ -396,12 +429,12 @@ router.get("/wahlen/gesamt", asyncHandler(async (req, res) => {
 
 router.get("/wahlen/stats", asyncHandler(async (_req, res) => {
   const pool = getPool();
-  const [[{ total_records }]] = await pool.query("SELECT COUNT(*) AS total_records FROM wahlen");
+  const [[{ total_records }]] = await pool.query("SELECT COUNT(*) AS total_records FROM wahlen WHERE ebene = 'kreis'");
   const [byTyp] = await pool.query(
-    "SELECT typ, COUNT(*) AS c FROM wahlen GROUP BY typ",
+    "SELECT typ, COUNT(*) AS c FROM wahlen WHERE ebene = 'kreis' GROUP BY typ",
   );
   const [[yr]] = await pool.query(
-    "SELECT MIN(election_year) AS y_min, MAX(election_year) AS y_max FROM wahlen",
+    "SELECT MIN(election_year) AS y_min, MAX(election_year) AS y_max FROM wahlen WHERE ebene = 'kreis'",
   );
   const types = {};
   for (const row of byTyp) {
