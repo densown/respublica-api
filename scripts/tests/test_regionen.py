@@ -59,6 +59,19 @@ def test_plausibilitaet_meldet_zu_wenige_gebiete():
     maengel = rg.pruefe_plausibel(g, "gemeinde")
     assert any("2 Gebiete" in m for m in maengel)
     assert any("Laender" in m for m in maengel)
+    assert not any("VG250-EW" in m for m in maengel)  # EWZ und KFL sind da
+
+
+def test_plausibilitaet_meldet_fehlende_einwohner_und_flaeche():
+    # Paket vg250_ebenen: Grenzen ja, EWZ und KFL nein
+    ohne = json.loads(GEM)
+    for f in ohne["features"]:
+        f["properties"].pop("EWZ", None)
+        f["properties"].pop("KFL", None)
+    g = rg.lies_vg250(json.dumps(ohne), "gemeinde")
+    assert g["10041100"].einwohner is None and g["10041100"].flaeche_km2 is None
+    maengel = rg.pruefe_plausibel(g, "gemeinde")
+    assert any("VG250-EW" in m and "0 von 2" in m for m in maengel)
 
 
 def test_geojson_fuer_die_app_und_db_zeilen(tmp_path):
@@ -79,3 +92,14 @@ def test_geojson_fuer_die_app_und_db_zeilen(tmp_path):
     assert ("10041100", "einwohner_je_km2") in namen and len(kz) == 6
     dichte = next(z for z in kz if z[0] == "10041100" and z[1] == "einwohner_je_km2")
     assert dichte[3] == round(181959 / 167.52, 1)
+
+
+def test_stand_vorgabe_passt_zum_ew_paket():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("import_regionen", Path(__file__).resolve().parents[1] / "import_regionen.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.stand_vorgabe(rg.date(2025, 12, 31)) == rg.date(2025, 12, 31)  # Produktstand 31.12.
+    assert mod.stand_vorgabe(rg.date(2026, 2, 18)) == rg.date(2025, 12, 31)  # juengstes BEGINN im Folgejahr

@@ -10,17 +10,28 @@ SVG-Pfade uebersetzt (Muster Europakarte).
 Eingabe sind drei GeoJSON-Dateien in WGS84, aus dem GeoPackage des BKG mit
 ogr2ogr erzeugt (siehe lib/regionen.py). Download auf dem Server:
 
-    wget https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/aktuell/vg250_01-01.utm32s.gpkg.ebenen.zip
-    unzip -j vg250_01-01.utm32s.gpkg.ebenen.zip '*.gpkg' -d /tmp/vg250
+    wget https://daten.gdz.bkg.bund.de/produkte/vg/vg250-ew_ebenen_1231/aktuell/vg250-ew_12-31.utm32s.gpkg.ebenen.zip
+    unzip -j vg250-ew_12-31.utm32s.gpkg.ebenen.zip '*.gpkg' -d /tmp/vg250
     for e in gem krs lan; do ogr2ogr -f GeoJSON -t_srs EPSG:4326 /tmp/vg250/$e.geojson /tmp/vg250/DE_VG250.gpkg vg250_$e; done
+
+Es muss das Paket VG250-EW sein (Gebietsstand 31.12., mit Einwohnerzahl EWZ und
+Flaeche KFL). Das Paket vg250_ebenen (01.01.) hat dieselben Grenzen, aber keine
+EWZ und KFL; der Lauf meldet das dann als Mangel und schreibt nichts.
 
   import_regionen.py --gem /tmp/vg250/gem.geojson --krs /tmp/vg250/krs.geojson --lan /tmp/vg250/lan.geojson
                                        Trockenlauf: lesen, pruefen, zaehlen, nichts schreiben
   ... --schreiben                       nach regionen und regionaldaten
   ... --karte 10 --karten-dir /root/apps/dashboard/public/data
                                        schreibt gemeinden-10.geojson (Saarland) fuer die App
-  ... --stand 2024-12-31               Stichtag der Einwohnerzahl (EWZ) in VG250, steht in der
-                                       Dokumentation des Jahrgangs; ohne Angabe 31.12. des Vorvorjahres
+  ... --gebietsstand 2025-12-31        Produktstand aus der Dokumentation (aktualitaet.txt); ohne
+                                       Angabe das juengste BEGINN-Datum der Laender, das kann
+                                       spaeter liegen als der Produktstand
+  ... --stand 2025-12-31               Stichtag der Einwohnerzahl (EWZ): im Paket VG250-EW der
+                                       31.12. des Produktjahrs (Destatis-Fortschreibung); ohne
+                                       Angabe der 31.12. vor dem Gebietsstand
+
+Lauf vom 02.12.2026 auf dem Server (Produktstand 31.12.2025):
+  --gebietsstand 2025-12-31 --stand 2025-12-31 --schreiben --karte 10 --karten-dir data/karten
 
 Gebiete, die im neuen Stand fehlen (Gebietsreform), werden nicht geloescht,
 sondern bekommen gueltig_bis = Gebietsstand - 1 Tag. So bleiben alte
@@ -52,9 +63,15 @@ def _stop() -> None:
 
 
 def stand_vorgabe(gebietsstand: date | None) -> date:
-    """EWZ in VG250 ist die Fortschreibung zum 31.12. des Vorvorjahres des Gebietsstands."""
-    jahr = (gebietsstand or date.today()).year
-    return date(jahr - 2, 12, 31)
+    """EWZ im Paket VG250-EW ist die Fortschreibung zum 31.12. des Produktjahrs.
+
+    Ist der Gebietsstand selbst ein 31.12., ist das der Stichtag; sonst der
+    letzte 31.12. davor (Gebietsstand aus BEGINN liegt oft im Folgejahr).
+    """
+    g = gebietsstand or date.today()
+    if g.month == 12 and g.day == 31:
+        return g
+    return date(g.year - 1, 12, 31)
 
 
 def schreibe_db(conn, lauf: Lauf, alle: list[rg.Gebiet], stand: date, gebietsstand: date | None) -> None:
@@ -105,6 +122,8 @@ def main() -> int:
     ap.add_argument("--karte", action="append", default=[], metavar="LAND",
                     help="Land (2 Stellen), fuer das eine Gemeinde-GeoJSON geschrieben wird; mehrfach moeglich")
     ap.add_argument("--karten-dir", type=Path, default=Path("data/karten"), help="Zielordner der GeoJSON-Dateien")
+    ap.add_argument("--gebietsstand", type=lambda s: date.fromisoformat(s),
+                    help="Produktstand laut Dokumentation (JJJJ-MM-TT); ohne Angabe juengstes BEGINN der Laender")
     ap.add_argument("--stand", type=lambda s: date.fromisoformat(s), help="Stichtag der Einwohnerzahl (JJJJ-MM-TT)")
     args = ap.parse_args()
 
@@ -126,7 +145,11 @@ def main() -> int:
             # Jede Gemeinde braucht ihren Kreis, jeder Kreis sein Land
             fehlende = [g.ags for g in ebenen["gemeinde"].values() if g.kreis not in ebenen["kreis"]]
             lauf.pruefen(not fehlende, f"{len(fehlende)} Gemeinden ohne Kreis, z. B. {fehlende[:3]}")
-            gebietsstand = max((g.gueltig_ab for g in ebenen["land"].values() if g.gueltig_ab), default=None)
+            juengstes_beginn = max((g.gueltig_ab for g in ebenen["land"].values() if g.gueltig_ab), default=None)
+            gebietsstand = args.gebietsstand or juengstes_beginn
+            if not args.gebietsstand:
+                log.warning("kein --gebietsstand angegeben, nehme juengstes BEGINN der Laender (%s); "
+                            "Produktstand steht in aktualitaet.txt des Pakets", juengstes_beginn)
             stand = args.stand or stand_vorgabe(gebietsstand)
             log.info("Gebietsstand %s, Einwohner zum %s", gebietsstand, stand)
 

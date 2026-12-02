@@ -1,8 +1,11 @@
 """Leser fuer die Verwaltungsgebiete VG250 des BKG (Gemeinden, Kreise, Laender).
 
 Eingabe sind GeoJSON-Dateien in WGS84 (EPSG:4326), je Ebene eine:
-VG250_GEM, VG250_KRS, VG250_LAN. Das BKG liefert die Ebenen als GeoPackage
-oder Shapefile in UTM32; die Umwandlung macht ogr2ogr (Paket gdal-bin):
+VG250_GEM, VG250_KRS, VG250_LAN aus dem Paket **VG250-EW** (Gebietsstand
+31.12., mit Einwohnern). Das Paket "vg250_ebenen" (Gebietsstand 01.01.) hat
+dieselben Grenzen, aber keine Felder EWZ und KFL; pruefe_plausibel meldet das.
+Das BKG liefert die Ebenen als GeoPackage oder Shapefile in UTM32; die
+Umwandlung macht ogr2ogr (Paket gdal-bin):
 
     ogr2ogr -f GeoJSON -t_srs EPSG:4326 gem.geojson DE_VG250.gpkg vg250_gem
 
@@ -205,6 +208,15 @@ def pruefe_plausibel(gebiete: dict[str, Gebiet], ebene: str) -> list[str]:
     laender = {g.land for g in gebiete.values()}
     if ebene != "land" and len(laender) < 16:
         maengel.append(f"nur {len(laender)} Laender vertreten")
+    # Das Paket "vg250_ebenen" hat keine Einwohner und Flaechen, nur "vg250-ew_ebenen".
+    # Ohne beide Felder ist der Lauf technisch sauber, aber der Atlas bleibt leer.
+    mit_ewz = sum(1 for g in gebiete.values() if g.einwohner is not None)
+    mit_kfl = sum(1 for g in gebiete.values() if g.flaeche_km2 is not None)
+    if mit_ewz < n / 2 or mit_kfl < n / 2:
+        maengel.append(
+            f"Einwohner bei {mit_ewz} und Flaeche bei {mit_kfl} von {n} Gebieten: "
+            "ist das VG250-EW (mit EWZ und KFL)? vg250_ebenen hat die Felder nicht"
+        )
     return maengel
 
 
