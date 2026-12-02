@@ -492,10 +492,33 @@ def gemeinde_dateien(all_csv):
     return sorted(aus, key=lambda tp: federal_sort_key(tp[1]))
 
 
+CHUNK_ZEILEN = 20000
+
+
+def lies_land_zeilen(path: Path, land: str, chunk: int = CHUNK_ZEILEN) -> pd.DataFrame:
+    """Nur die Zeilen eines Landes aus einer GERDA-CSV, stueckweise gelesen.
+
+    state_harm_25.csv hat 81.000 Zeilen mal 454 Spalten; komplett geladen braucht
+    sie ueber 1 GB, und der erste Lauf am 02.12.2026 fiel dem OOM-Killer zum Opfer.
+    Deshalb je Stueck filtern und nur den Rest behalten.
+    """
+    teile = []
+    for teil in pd.read_csv(path, chunksize=chunk, low_memory=False, dtype={"ags": str}):
+        if "ags" not in teil.columns:
+            raise ValueError("Gemeindeebene braucht Spalte ags")
+        ags = teil["ags"].map(norm_ags8)
+        treffer = teil[ags.notna() & ags.fillna("").str.startswith(land)]
+        if len(treffer):
+            teile.append(treffer)
+    if not teile:
+        return pd.DataFrame(columns=["ags"])
+    return pd.concat(teile, ignore_index=True)
+
+
 def import_gemeinden(conn, all_csv, land: str, trockenlauf: bool):
     total_inserts = total_errors = total_rows = 0
     for typ, p in gemeinde_dateien(all_csv):
-        raw = pd.read_csv(p, low_memory=False)
+        raw = lies_land_zeilen(p, land)
         df = gemeinde_frame(raw, typ, land)
         rows = df_to_rows(df)
         jahre = sorted({r["election_year"] for r in rows})

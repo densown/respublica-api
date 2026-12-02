@@ -118,13 +118,21 @@ router.get("/wahlen/types", (_req, res) => {
 router.get("/wahlen/years", asyncHandler(async (req, res) => {
   const typ = wahlenParseTyp(req.query.typ);
   const ebene = wahlenParseEbene(req.query.ebene);
-  if (!typ || !ebene) {
-    res.status(400).json({ error: "typ erforderlich oder ungültig" });
+  const land = wahlenLandClause(req.query.land);
+  if (!typ || !ebene || land === false) {
+    res.status(400).json({ error: "typ erforderlich oder ungültig, land zweistellig" });
     return;
   }
+  // land: nur Jahre, in denen dieses Land gewaehlt hat (Landtagswahlen fallen je Land anders)
+  const params = [typ, ebene];
+  let wo = "typ = ? AND ebene = ?";
+  if (land) {
+    wo += ` AND ${land.sql}`;
+    params.push(...land.params);
+  }
   const [rows] = await getPool().query(
-    "SELECT DISTINCT election_year FROM wahlen WHERE typ = ? AND ebene = ? ORDER BY election_year ASC",
-    [typ, ebene],
+    `SELECT DISTINCT election_year FROM wahlen WHERE ${wo} ORDER BY election_year ASC`,
+    params,
   );
   res.json(rows.map((r) => r.election_year));
 }));
