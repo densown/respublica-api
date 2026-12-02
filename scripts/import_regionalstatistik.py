@@ -10,7 +10,7 @@ registrieren und in die .env (/root/apps/gesetze/.env) eintragen:
     GENESIS_REGIO_PASS=...
 
 Die Kennung geht als Kopfzeile mit (username/password), nicht in der Adresse;
-mit --kennung-in-adresse fuer aeltere GENESIS-Stufen in die Adresse.
+mit --kennung-in-adresse fuer aeltere GENESIS-Stufen ins Formular.
 
   import_regionalstatistik.py --katalog '13111*'          Tabellen im Katalog suchen (Codes pruefen)
   import_regionalstatistik.py --land 10                    Trockenlauf: abrufen, lesen, zaehlen
@@ -100,8 +100,9 @@ def lauf_tabelle(lauf: Lauf, tabelle: rs.Tabelle, *, land: str | None, bis: int 
         roh = datei.read_bytes()
         log.info("%s: lese %s (%d KB)", tabelle.code, datei, len(roh) // 1024)
     else:
-        url = rs.url_tabelle(BASIS, tabelle, land=land, bis_jahr=bis, kennung=in_adresse)
-        roh = lauf.abrufen(url, name=f"{tabelle.code}.csv", kopf=kopf, timeout=300)
+        url, formular = rs.anfrage_tabelle(BASIS, tabelle, land=land, bis_jahr=bis, kennung=in_adresse)
+        # Gemeindetabellen brauchen bei GENESIS bis zu zwei Minuten
+        roh = rs.entpacke(lauf.abrufen(url, name=f"{tabelle.code}.csv", kopf=kopf, formular=formular, timeout=600))
     werte = rs.auswahl(rs.lies_ffcsv(roh, tabelle.stichtag, wert_spalte=tabelle.wert_spalte), tabelle, land)
     if gebiete is not None:
         unbekannt = {m.ags for m in werte if m.ags not in gebiete}
@@ -146,10 +147,18 @@ def main() -> int:
         dateien[code] = Path(pfad)
 
     conn = get_db() if args.schreiben else None
+    # Der Trockenlauf liest regionen nur zum Abgleich; ohne Datenbank laeuft er trotzdem
+    lese = conn
+    if lese is None and not args.katalog:
+        try:
+            lese = get_db()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Trockenlauf ohne Abgleich mit regionen: %s", e)
     try:
         if args.katalog:
             with Lauf(SLUG, None, logger=log) as lauf:
-                roh = lauf.abrufen(rs.url_katalog(BASIS, args.katalog), kopf=kopf)
+                url, formular = rs.anfrage_katalog(BASIS, args.katalog)
+                roh = lauf.abrufen(url, kopf=kopf, formular=formular)
                 for code, inhalt in rs.katalog_eintraege(roh):
                     print(f"{code}  {inhalt}")
             return 0
@@ -163,7 +172,7 @@ def main() -> int:
                 return 2
         with Lauf(SLUG, conn, schreiben=args.schreiben, logger=log,
                   kontext={"land": args.land, "tabellen": [t.code for t in tabellen]}) as lauf:
-            gebiete = bekannte_gebiete(conn, args.land)
+            gebiete = bekannte_gebiete(lese, args.land)
             alle: list[tuple] = []
             for t in tabellen:
                 if not _running:
@@ -186,9 +195,9 @@ def main() -> int:
         log.exception("Abbruch")
         return 1
     finally:
-        if conn is not None:
+        for c in {id(x): x for x in (conn, lese) if x is not None}.values():
             try:
-                conn.close()
+                c.close()
             except Exception:
                 pass
         release_lock(LOCK_NAME)

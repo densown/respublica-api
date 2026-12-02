@@ -6,30 +6,39 @@
       "kennzahl": "einwohner",
       "ebene": "gemeinde",
       "stichtag": "12-31",
-      "merkmale": {"GES": "GESAMT"},
-      "ab_jahr": 1995,
-      "geprueft": false,
-      "hinweis": "Bevoelkerungsstand nach Geschlecht, Stichtag 31.12., Gemeinden. Zeitreihe fuer den Zeitschieber; der juengste Stand kommt aus VG250-EW."
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Bevoelkerungsstand, Stichtag 31.12., Gemeinden; Reihe ab 2008 (Kreisfassung 12411-01-01-4 ab 1995). Insgesamt hat im ffcsv einen leeren Auspraegungscode. Katalog und Trockenlauf Saarland 02.12.2026: 52 Gemeinden, 2008 bis 2025."
     },
     {
       "tabelle": "13111-01-03-5",
       "kennzahl": "beschaeftigte_ao",
       "ebene": "gemeinde",
       "stichtag": "06-30",
-      "merkmale": {"GES": "GESAMT"},
+      "merkmale": {
+        "GES": "",
+        "NAT": ""
+      },
       "ab_jahr": 2008,
-      "geprueft": false,
-      "hinweis": "Sozialversicherungspflichtig Beschaeftigte am Arbeitsort, 30.06., Gemeinden. Code vor dem ersten Lauf im Katalog pruefen (13111-01-03-4 ist die Kreisfassung)."
+      "geprueft": true,
+      "hinweis": "Sozialversicherungspflichtig Beschaeftigte am Arbeitsort, 30.06., Gemeinden, 2008 bis 2025. GES und NAT leer = Insgesamt. Geprueft 02.12.2026 (52 Gemeinden)."
     },
     {
-      "tabelle": "13111-07-01-4",
+      "tabelle": "13111-07-05-4",
       "kennzahl": "beschaeftigte_industrie_ao",
       "ebene": "kreis",
       "stichtag": "06-30",
-      "merkmale": {"WZ08V2": "WZ08-C"},
+      "merkmale": {
+        "GES": "",
+        "NAT": "",
+        "WZ08S1": "WZ08-C"
+      },
       "ab_jahr": 2008,
-      "geprueft": false,
-      "hinweis": "Beschaeftigte am Arbeitsort nach Wirtschaftsabschnitten, Kreise; Abschnitt C = Verarbeitendes Gewerbe. Code und Merkmalscode ungeprueft."
+      "geprueft": true,
+      "hinweis": "Beschaeftigte am Arbeitsort nach Geschlecht, Nationalitaet und Wirtschaftszweigen, Kreise, 2008 bis 2025; WZ08-C = Verarbeitendes Gewerbe. 13111-07-01-4 gibt es nicht. Geprueft 02.12.2026 (6 Kreise)."
     }
   ]
 }
