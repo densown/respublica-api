@@ -53,3 +53,16 @@ def test_gemeindedateien_erkennt_bundestagswahl_je_gemeinde(tmp_path):
     assert "federal_cty_harm.csv" not in namen and "mayoral.csv" not in namen
     assert namen.index("state_harm.csv") < namen.index("state_unharm.csv")
     assert ("federal", tmp_path / "federal_muni_harm.csv") in dateien
+
+
+def test_lies_land_zeilen_filtert_stueckweise(tmp_path):
+    # 7 Zeilen, Stueckgroesse 3: das Land liegt ueber zwei Stuecke verteilt, AGS teils als Zahl
+    zeilen = ["ags,ags_name,election_year,spd"]
+    zeilen += [f"0731500{i},Mainz{i},2021,0.3" for i in range(3)]
+    zeilen += ["10041100,Saarbrücken,2022,0.45", "7315003,Mainz3,2021,0.3", "10041519,Völklingen,2022,0.4", "10046111,Weiskirchen,2022,0.3"]
+    p = tmp_path / "state_harm_25.csv"
+    p.write_text("\n".join(zeilen), encoding="utf-8")
+    df = iw.lies_land_zeilen(p, "10", chunk=3)
+    assert list(df["ags"]) == ["10041100", "10041519", "10046111"]
+    leer = iw.lies_land_zeilen(p, "16", chunk=3)
+    assert len(leer) == 0 and "ags" in leer.columns

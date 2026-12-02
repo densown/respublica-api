@@ -186,6 +186,13 @@ test("Wahlen: Gemeindezeilen nur mit ebene=gemeinde, Kreisabfragen unveraendert"
   // Jahre je Ebene; Gesamtergebnis zaehlt nur Kreise
   const jahre = await agent.get("/api/wahlen/years?typ=state&ebene=gemeinde");
   assert.ok(jahre.body.includes(1902));
+  // mit land nur die Jahre dieses Landes
+  const jahreLand = await agent.get("/api/wahlen/years?typ=state&ebene=gemeinde&land=10");
+  assert.ok(jahreLand.body.includes(1902));
+  const jahreFremd = await agent.get("/api/wahlen/years?typ=state&ebene=gemeinde&land=07");
+  assert.deepStrictEqual(jahreFremd.body, []);
+  const jahreFalsch = await agent.get("/api/wahlen/years?typ=state&land=xx");
+  assert.strictEqual(jahreFalsch.status, 400);
   const gesamt = await agent.get("/api/wahlen/gesamt?typ=state&year=1902&state=10");
   assert.strictEqual(gesamt.body.kreise, 1);
 });
