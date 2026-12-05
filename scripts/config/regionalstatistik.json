@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Tabellen der Regionaldatenbank fuer import_regionalstatistik.py. 'geprueft' erst auf true, wenn der Code im Katalog (--katalog 13111*) bestaetigt und ein Trockenlauf durch ist. 'merkmale' waehlt Auspraegungen (Code -> Wert), z. B. nur Insgesamt statt je Geschlecht. 'stichtag' ergaenzt Jahresangaben zum Datum.",
+  "_hinweis": "Tabellen der Regionaldatenbank fuer import_regionalstatistik.py. 'geprueft' erst auf true, wenn der Code im Katalog (--katalog 13111*) bestaetigt und ein Trockenlauf durch ist. 'merkmale' waehlt Auspraegungen (Code -> Wert), z. B. nur Insgesamt statt je Geschlecht. 'stichtag' ergaenzt Jahresangaben zum Datum. 'wert_spalte' waehlt die Wertvariable (Code reicht), dieselbe Tabelle darf mehrfach stehen und wird je Lauf einmal geladen. 'abgeleitet' rechnet Quotienten aus Werten desselben Laufs (zaehler / nenner * faktor).",
   "tabellen": [
     {
       "tabelle": "12411-01-01-5",
@@ -39,6 +39,195 @@
       "ab_jahr": 2008,
       "geprueft": true,
       "hinweis": "Beschaeftigte am Arbeitsort nach Geschlecht, Nationalitaet und Wirtschaftszweigen, Kreise, 2008 bis 2025; WZ08-C = Verarbeitendes Gewerbe. 13111-07-01-4 gibt es nicht. Geprueft 02.12.2026 (6 Kreise)."
+    },
+    {
+      "tabelle": "13111-08-02-5-B",
+      "kennzahl": "beschaeftigte_wo",
+      "ebene": "gemeinde",
+      "stichtag": "06-30",
+      "wert_spalte": "ERW033",
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Gemeindegrenzen, Gemeinden, 30.06., 2008 bis 2025, lang, ohne weitere Merkmale. Wertvariablen ERW032 AO, ERW033 WO, PEN091 Ein, PEN092 Aus, PEN088 Saldo. Rohabruf Saarland 05.12.2026: 52 Gemeinden, stimmt mit BA gemband ueberein (SB 2025 Ein 71961, Aus 24895)."
+    },
+    {
+      "tabelle": "13111-08-02-5-B",
+      "kennzahl": "einpendler",
+      "ebene": "gemeinde",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN091",
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Gemeindegrenzen, Gemeinden, 30.06., 2008 bis 2025, lang, ohne weitere Merkmale. Wertvariablen ERW032 AO, ERW033 WO, PEN091 Ein, PEN092 Aus, PEN088 Saldo. Rohabruf Saarland 05.12.2026: 52 Gemeinden, stimmt mit BA gemband ueberein (SB 2025 Ein 71961, Aus 24895)."
+    },
+    {
+      "tabelle": "13111-08-02-5-B",
+      "kennzahl": "auspendler",
+      "ebene": "gemeinde",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN092",
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Gemeindegrenzen, Gemeinden, 30.06., 2008 bis 2025, lang, ohne weitere Merkmale. Wertvariablen ERW032 AO, ERW033 WO, PEN091 Ein, PEN092 Aus, PEN088 Saldo. Rohabruf Saarland 05.12.2026: 52 Gemeinden, stimmt mit BA gemband ueberein (SB 2025 Ein 71961, Aus 24895)."
+    },
+    {
+      "tabelle": "13111-08-02-5-B",
+      "kennzahl": "pendlersaldo",
+      "ebene": "gemeinde",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN088",
+      "ab_jahr": 2008,
+      "negativ_erlaubt": true,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Gemeindegrenzen, Gemeinden, 30.06., 2008 bis 2025, lang, ohne weitere Merkmale. Wertvariablen ERW032 AO, ERW033 WO, PEN091 Ein, PEN092 Aus, PEN088 Saldo. Rohabruf Saarland 05.12.2026: 52 Gemeinden, stimmt mit BA gemband ueberein (SB 2025 Ein 71961, Aus 24895)."
+    },
+    {
+      "tabelle": "13111-09-01-4-B",
+      "kennzahl": "beschaeftigte_ao",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "wert_spalte": "ERW032",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Kreisgrenzen, Kreise, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN081 Ein, PEN082 Aus, PEN099 Saldo. Enthaelt auch 10041100 mit 'x' (keine Kreiszeile), faellt ueber ebene kreis weg. Rohabruf 05.12.2026: 6 Kreise."
+    },
+    {
+      "tabelle": "13111-09-01-4-B",
+      "kennzahl": "beschaeftigte_wo",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "wert_spalte": "ERW033",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Kreisgrenzen, Kreise, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN081 Ein, PEN082 Aus, PEN099 Saldo. Enthaelt auch 10041100 mit 'x' (keine Kreiszeile), faellt ueber ebene kreis weg. Rohabruf 05.12.2026: 6 Kreise."
+    },
+    {
+      "tabelle": "13111-09-01-4-B",
+      "kennzahl": "einpendler",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN081",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Kreisgrenzen, Kreise, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN081 Ein, PEN082 Aus, PEN099 Saldo. Enthaelt auch 10041100 mit 'x' (keine Kreiszeile), faellt ueber ebene kreis weg. Rohabruf 05.12.2026: 6 Kreise."
+    },
+    {
+      "tabelle": "13111-09-01-4-B",
+      "kennzahl": "auspendler",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN082",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Kreisgrenzen, Kreise, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN081 Ein, PEN082 Aus, PEN099 Saldo. Enthaelt auch 10041100 mit 'x' (keine Kreiszeile), faellt ueber ebene kreis weg. Rohabruf 05.12.2026: 6 Kreise."
+    },
+    {
+      "tabelle": "13111-09-01-4-B",
+      "kennzahl": "pendlersaldo",
+      "ebene": "kreis",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN099",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "negativ_erlaubt": true,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Kreisgrenzen, Kreise, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN081 Ein, PEN082 Aus, PEN099 Saldo. Enthaelt auch 10041100 mit 'x' (keine Kreiszeile), faellt ueber ebene kreis weg. Rohabruf 05.12.2026: 6 Kreise."
+    },
+    {
+      "tabelle": "13111-10-01-4-B",
+      "kennzahl": "beschaeftigte_ao",
+      "ebene": "land",
+      "stichtag": "06-30",
+      "wert_spalte": "ERW032",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Landesgrenzen, Laender, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN071 Ein, PEN072 Aus, PEN079 Saldo. Rohabruf 05.12.2026: Saarland 2025 Ein 55327, Aus 38187."
+    },
+    {
+      "tabelle": "13111-10-01-4-B",
+      "kennzahl": "beschaeftigte_wo",
+      "ebene": "land",
+      "stichtag": "06-30",
+      "wert_spalte": "ERW033",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Landesgrenzen, Laender, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN071 Ein, PEN072 Aus, PEN079 Saldo. Rohabruf 05.12.2026: Saarland 2025 Ein 55327, Aus 38187."
+    },
+    {
+      "tabelle": "13111-10-01-4-B",
+      "kennzahl": "einpendler",
+      "ebene": "land",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN071",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Landesgrenzen, Laender, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN071 Ein, PEN072 Aus, PEN079 Saldo. Rohabruf 05.12.2026: Saarland 2025 Ein 55327, Aus 38187."
+    },
+    {
+      "tabelle": "13111-10-01-4-B",
+      "kennzahl": "auspendler",
+      "ebene": "land",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN072",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Landesgrenzen, Laender, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN071 Ein, PEN072 Aus, PEN079 Saldo. Rohabruf 05.12.2026: Saarland 2025 Ein 55327, Aus 38187."
+    },
+    {
+      "tabelle": "13111-10-01-4-B",
+      "kennzahl": "pendlersaldo",
+      "ebene": "land",
+      "stichtag": "06-30",
+      "wert_spalte": "PEN079",
+      "merkmale": {
+        "GES": ""
+      },
+      "ab_jahr": 2008,
+      "negativ_erlaubt": true,
+      "geprueft": true,
+      "hinweis": "Pendler ueber Landesgrenzen, Laender, 30.06., 2008 bis 2025, GES leer = Insgesamt. PEN071 Ein, PEN072 Aus, PEN079 Saldo. Rohabruf 05.12.2026: Saarland 2025 Ein 55327, Aus 38187."
+    }
+  ],
+  "abgeleitet": [
+    {
+      "kennzahl": "auspendlerquote",
+      "zaehler": "auspendler",
+      "nenner": "beschaeftigte_wo",
+      "faktor": 100,
+      "dezimalen": 1
+    },
+    {
+      "kennzahl": "einpendlerquote",
+      "zaehler": "einpendler",
+      "nenner": "beschaeftigte_ao",
+      "faktor": 100,
+      "dezimalen": 1
     }
   ]
 }

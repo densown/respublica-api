@@ -71,6 +71,7 @@ class Tabelle:
     ab_jahr: int = 1995
     geprueft: bool = False
     hinweis: str | None = None
+    negativ_erlaubt: bool = False  # z. B. Pendelsaldo
 
     @staticmethod
     def aus(d: dict[str, Any]) -> Tabelle:
@@ -79,12 +80,33 @@ class Tabelle:
             stichtag=str(d.get("stichtag", "12-31")), merkmale=d.get("merkmale") or None,
             wert_spalte=d.get("wert_spalte"), ab_jahr=int(d.get("ab_jahr", 1995)),
             geprueft=bool(d.get("geprueft", False)), hinweis=d.get("hinweis"),
+            negativ_erlaubt=bool(d.get("negativ_erlaubt", False)),
         )
+
+
+@dataclass(frozen=True)
+class Ableitung:
+    """Kennzahl als Quotient zweier anderer, gerechnet aus den Werten desselben Laufs
+    (``abgeleitet`` in config/regionalstatistik.json), z. B. Auspendlerquote."""
+    kennzahl: str
+    zaehler: str
+    nenner: str
+    faktor: float = 100.0
+    dezimalen: int = 1
+
+    @staticmethod
+    def aus(d: dict[str, Any]) -> Ableitung:
+        return Ableitung(kennzahl=str(d["kennzahl"]), zaehler=str(d["zaehler"]), nenner=str(d["nenner"]),
+                         faktor=float(d.get("faktor", 100)), dezimalen=int(d.get("dezimalen", 1)))
 
 
 def lies_konfiguration(text: str) -> list[Tabelle]:
     daten = json.loads(text)
     return [Tabelle.aus(d) for d in daten["tabellen"]]
+
+
+def lies_ableitungen(text: str) -> list[Ableitung]:
+    return [Ableitung.aus(d) for d in json.loads(text).get("abgeleitet", [])]
 
 
 # --- Adressen -------------------------------------------------------------
@@ -301,7 +323,7 @@ def pruefe_plausibel(werte: list[Messwert], tabelle: Tabelle, erwartet_gebiete: 
         maengel.append(f"{tabelle.code}: keine Werte")
         return maengel
     negativ = [m for m in werte if m.wert is not None and m.wert < 0]
-    if negativ:
+    if negativ and not tabelle.negativ_erlaubt:
         maengel.append(f"{tabelle.code}: {len(negativ)} negative Werte")
     gebiete = {m.ags for m in werte}
     if erwartet_gebiete and len(gebiete) < erwartet_gebiete * 0.9:
@@ -323,3 +345,21 @@ def katalog_eintraege(daten: bytes | str) -> list[tuple[str, str]]:
     j = json.loads(_text(daten))
     liste = j.get("List") or j.get("list") or []
     return [(str(e.get("Code", "")), str(e.get("Content", "")).replace("\n", " ")) for e in liste]
+
+
+def ableiten(zeilen: Iterable[tuple], ableitungen: Iterable[Ableitung], quelle_id: int | None, jetzt: Any) -> list[tuple]:
+    """Zeilen fuer abgeleitete Kennzahlen aus den DB-Zeilen desselben Laufs. Nur wo Zaehler und
+    Nenner fuer dasselbe Gebiet und denselben Stichtag einen Wert haben und der Nenner nicht 0 ist."""
+    wert: dict[tuple[str, str, date], float] = {}
+    for ags, kz, zp, w, *_ in zeilen:
+        if w is not None:
+            wert[(kz, ags, zp)] = float(w)
+    aus: list[tuple] = []
+    for a in ableitungen:
+        for (kz, ags, zp), z in sorted(wert.items()):
+            if kz != a.zaehler:
+                continue
+            n = wert.get((a.nenner, ags, zp))
+            if n:
+                aus.append((ags, a.kennzahl, zp, round(z / n * a.faktor, a.dezimalen), None, quelle_id, jetzt))
+    return aus
