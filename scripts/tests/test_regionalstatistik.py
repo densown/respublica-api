@@ -87,7 +87,7 @@ def test_adressen_und_konfiguration():
     konfig = Path(rs.__file__).resolve().parent.parent / "config" / "regionalstatistik.json"
     tabellen = rs.lies_konfiguration(konfig.read_text(encoding="utf-8"))
     assert {t.kennzahl for t in tabellen} >= {"einwohner", "beschaeftigte_ao"}
-    assert all(t.ebene in ("kreis", "gemeinde") for t in tabellen)
+    assert all(t.ebene in ("land", "kreis", "gemeinde") for t in tabellen)
     assert rs.katalog_eintraege('{"List": [{"Code": "13111-01-03-5", "Content": "Beschäftigte\\nGemeinden"}]}') == [("13111-01-03-5", "Beschäftigte Gemeinden")]
 
 
@@ -115,7 +115,63 @@ def test_zip_iso_datum_und_leerer_code_fuer_insgesamt():
 
 def test_konfiguration_geprueft():
     konfig = Path(rs.__file__).resolve().parent.parent / "config" / "regionalstatistik.json"
-    tabellen = {t.code: t for t in rs.lies_konfiguration(konfig.read_text(encoding="utf-8"))}
-    assert set(tabellen) == {"12411-01-01-5", "13111-01-03-5", "13111-07-05-4"}
-    assert all(t.geprueft for t in tabellen.values())
+    alle = rs.lies_konfiguration(konfig.read_text(encoding="utf-8"))
+    tabellen = {t.code: t for t in alle}
+    assert set(tabellen) == {"12411-01-01-5", "13111-01-03-5", "13111-07-05-4",
+                             "13111-08-02-5-B", "13111-09-01-4-B", "13111-10-01-4-B"}
+    assert all(t.geprueft for t in alle)
+    # je Gebiet, Kennzahl und Stichtag genau eine Quelle
+    assert len({(t.kennzahl, t.ebene) for t in alle}) == len(alle)
+    # nur der Saldo darf negativ sein
+    assert {t.kennzahl for t in alle if t.negativ_erlaubt} == {"pendlersaldo"}
+    abl = {a.kennzahl: a for a in rs.lies_ableitungen(konfig.read_text(encoding="utf-8"))}
+    assert (abl["auspendlerquote"].zaehler, abl["auspendlerquote"].nenner) == ("auspendler", "beschaeftigte_wo")
+    assert (abl["einpendlerquote"].zaehler, abl["einpendlerquote"].nenner) == ("einpendler", "beschaeftigte_ao")
     assert tabellen["13111-07-05-4"].merkmale == {"GES": "", "NAT": "", "WZ08S1": "WZ08-C"}
+
+
+# Rohzeilen aus dem Abruf Saarland 05.12.2026 (13111-08-02-5-B, 13111-09-01-4-B, gekuerzt)
+PEND_GEM = """\ufeffstatistics_code;statistics_label;time_code;time_label;time;1_variable_code;1_variable_label;1_variable_attribute_code;1_variable_attribute_label;value;value_unit;value_variable_code;value_variable_label
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbrücken, Landeshauptstadt;115129;Anzahl;ERW032;Sozialversicherungspfl. Beschäftigte (Arbeitsort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbrücken, Landeshauptstadt;24895;Anzahl;PEN092;Auspendelnde über Gemeindegrenzen (Wohnort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbrücken, Landeshauptstadt;47066;Anzahl;PEN088;Pendelsaldo (über Gemeindegrenze)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbrücken, Landeshauptstadt;68010;Anzahl;ERW033;Sozialversicherungspfl. Beschäftigte (Wohnort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10041100;Saarbrücken, Landeshauptstadt;71961;Anzahl;PEN091;Einpendelnde über Gemeindegrenze (Arbeitsort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;GEMEIN;Gemeinden;10044115;Saarlouis, Kreisstadt;-1200;Anzahl;PEN088;Pendelsaldo (über Gemeindegrenze)
+"""
+
+PEND_KREIS = """statistics_code;statistics_label;time_code;time_label;time;1_variable_code;1_variable_label;1_variable_attribute_code;1_variable_attribute_label;2_variable_code;2_variable_label;2_variable_attribute_code;2_variable_attribute_label;value;value_unit;value_variable_code;value_variable_label
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;KREISE;Kreise und kreisfreie Städte;10041100;Saarbrücken, Landeshauptstadt;GES;Geschlecht;;Insgesamt;x;Anzahl;PEN081;Einpendelnde über Kreisgrenzen (Arbeitsort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;KREISE;Kreise und kreisfreie Städte;10041;Saarbrücken, Regionalverband;GES;Geschlecht;;Insgesamt;68882;Anzahl;PEN081;Einpendelnde über Kreisgrenzen (Arbeitsort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;KREISE;Kreise und kreisfreie Städte;10041;Saarbrücken, Regionalverband;GES;Geschlecht;GESW;weiblich;30000;Anzahl;PEN081;Einpendelnde über Kreisgrenzen (Arbeitsort)
+13111;Statistik der sozialversicherungspflichtig Beschäftigten;STAG;Stichtag;2025-06-30;KREISE;Kreise und kreisfreie Städte;10041;Saarbrücken, Regionalverband;GES;Geschlecht;;Insgesamt;37629;Anzahl;PEN082;Auspendelnde über Kreisgrenzen (Wohnort)
+"""
+
+
+def test_pendler_wertvariablen_und_ebenen():
+    tab = lambda kz, sp, ebene="gemeinde", merk=None, neg=False: rs.Tabelle(  # noqa: E731
+        code="x", kennzahl=kz, ebene=ebene, stichtag="06-30", wert_spalte=sp, merkmale=merk, negativ_erlaubt=neg)
+    ein = rs.auswahl(rs.lies_ffcsv(PEND_GEM.encode("utf-8"), "06-30", wert_spalte="PEN091"), tab("einpendler", "PEN091"), "10")
+    assert [(m.ags, m.zeitpunkt, m.wert) for m in ein] == [("10041100", date(2025, 6, 30), 71961.0)]
+    saldo_tab = tab("pendlersaldo", "PEN088", neg=True)
+    saldo = rs.auswahl(rs.lies_ffcsv(PEND_GEM, "06-30", wert_spalte="PEN088"), saldo_tab, "10")
+    assert sorted(m.wert for m in saldo) == [-1200.0, 47066.0]
+    assert rs.pruefe_plausibel(saldo, saldo_tab, None) == []
+    assert rs.pruefe_plausibel(saldo, tab("pendlersaldo", "PEN088"), None) == ["x: 1 negative Werte"]
+    # Kreistabelle: Stadt Saarbruecken ('x') faellt ueber die Ebene weg, nur Geschlecht insgesamt
+    kreis = rs.auswahl(rs.lies_ffcsv(PEND_KREIS, "06-30", wert_spalte="PEN081"), tab("einpendler", "PEN081", "kreis", {"GES": ""}), "10")
+    assert [(m.ags, m.wert) for m in kreis] == [("10041", 68882.0)]
+
+
+def test_ableiten_quoten():
+    zp = date(2025, 6, 30)
+    zeilen = [
+        ("10041100", "auspendler", zp, 24895.0, None, 1, "t"),
+        ("10041100", "beschaeftigte_wo", zp, 68010.0, None, 1, "t"),
+        ("10044115", "auspendler", zp, 8035.0, None, 1, "t"),
+        ("10044115", "beschaeftigte_wo", zp, None, "g", 1, "t"),
+        ("10045111", "auspendler", zp, 5.0, None, 1, "t"),
+        ("10045111", "beschaeftigte_wo", zp, 0.0, None, 1, "t"),
+    ]
+    abl = [rs.Ableitung("auspendlerquote", "auspendler", "beschaeftigte_wo")]
+    assert rs.ableiten(zeilen, abl, 7, "j") == [("10041100", "auspendlerquote", zp, 36.6, None, 7, "j")]

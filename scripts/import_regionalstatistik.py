@@ -95,14 +95,20 @@ def schreibe(conn, zeilen: list[tuple]) -> tuple[int, int]:
 
 def lauf_tabelle(lauf: Lauf, tabelle: rs.Tabelle, *, land: str | None, bis: int | None, datei: Path | None,
                  kopf: dict[str, str], in_adresse: tuple[str, str] | None, gebiete: set[str] | None,
-                 erwartet: int | None) -> list[tuple]:
-    if datei:
+                 erwartet: int | None, puffer: dict[str, bytes | str] | None = None) -> list[tuple]:
+    """``puffer``: schon geladene Tabellen dieses Laufs. Eine Tabelle mit mehreren Wertvariablen
+    (z. B. Ein- und Auspendler) steht mehrfach in der Konfiguration, geladen wird sie einmal."""
+    if puffer is not None and tabelle.code in puffer:
+        roh = puffer[tabelle.code]
+    elif datei:
         roh = datei.read_bytes()
         log.info("%s: lese %s (%d KB)", tabelle.code, datei, len(roh) // 1024)
     else:
         url, formular = rs.anfrage_tabelle(BASIS, tabelle, land=land, bis_jahr=bis, kennung=in_adresse)
         # Gemeindetabellen brauchen bei GENESIS bis zu zwei Minuten
         roh = rs.entpacke(lauf.abrufen(url, name=f"{tabelle.code}.csv", kopf=kopf, formular=formular, timeout=600))
+    if puffer is not None:
+        puffer[tabelle.code] = roh
     werte = rs.auswahl(rs.lies_ffcsv(roh, tabelle.stichtag, wert_spalte=tabelle.wert_spalte), tabelle, land)
     if gebiete is not None:
         unbekannt = {m.ags for m in werte if m.ags not in gebiete}
@@ -163,7 +169,9 @@ def main() -> int:
                     print(f"{code}  {inhalt}")
             return 0
 
-        tabellen = rs.lies_konfiguration(args.konfig.read_text(encoding="utf-8"))
+        konfig_text = args.konfig.read_text(encoding="utf-8")
+        tabellen = rs.lies_konfiguration(konfig_text)
+        ableitungen = rs.lies_ableitungen(konfig_text)
         if args.tabelle:
             tabellen = [t for t in tabellen if t.code in args.tabelle]
             fehlt = set(args.tabelle) - {t.code for t in tabellen}
@@ -174,6 +182,7 @@ def main() -> int:
                   kontext={"land": args.land, "tabellen": [t.code for t in tabellen]}) as lauf:
             gebiete = bekannte_gebiete(lese, args.land)
             alle: list[tuple] = []
+            puffer: dict[str, bytes | str] = {}
             for t in tabellen:
                 if not _running:
                     break
@@ -181,7 +190,15 @@ def main() -> int:
                 if gebiete is not None:
                     erwartet = sum(1 for a in gebiete if len(a) == {"land": 2, "kreis": 5, "gemeinde": 8}[t.ebene])
                 alle.extend(lauf_tabelle(lauf, t, land=args.land, bis=args.bis, datei=dateien.get(t.code),
-                                         kopf=kopf, in_adresse=in_adresse, gebiete=gebiete, erwartet=erwartet))
+                                         kopf=kopf, in_adresse=in_adresse, gebiete=gebiete, erwartet=erwartet,
+                                         puffer=puffer))
+            abgeleitet = rs.ableiten(alle, ableitungen, lauf.source_id, datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0))
+            for a in ableitungen:
+                eig = [z for z in abgeleitet if z[1] == a.kennzahl]
+                if eig:
+                    log.info("abgeleitet %s = %s / %s: %d Werte, %d Gebiete", a.kennzahl, a.zaehler, a.nenner,
+                             len(eig), len({z[0] for z in eig}))
+            alle.extend(abgeleitet)
             if lauf.schreiben:
                 neu, geaendert = schreibe(conn, alle)
                 conn.commit()
