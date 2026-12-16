@@ -4,7 +4,14 @@ Ruft alle namentlichen Abstimmungen der Wahlperiode 161 von abgeordnetenwatch.de
 aggregiert Stimmen je Fraktion und schreibt sie nach MariaDB (Tabelle abstimmungen).
 Beschreibung, Links und Ergebnis je Abstimmung kommen nach abstimmung_details
 (Migration 019), bei jedem Lauf fuer alle Abstimmungen, damit Korrekturen der
-Quelle ankommen.
+Quelle ankommen. Dafuer reicht die Liste der Abstimmungen.
+
+Stimmen werden nur fuer Abstimmungen geholt, die noch nicht in abstimmungen
+stehen. Vorhandene Zeilen werden nie ueberschrieben (nur INSERT), ein erneuter
+Abruf brachte also nichts, kostete aber je Abstimmung einen Abruf: rund 100
+am Stueck, worauf abgeordnetenwatch seit Dezember 2026 mit 429 antwortet.
+Ja und Nein fuer das Ergebnis in abstimmung_details kommen fuer vorhandene
+Abstimmungen aus der Datenbank.
 
 Voraussetzung: UNIQUE(poll_id, partei). Duplikate (zweiter Lauf) per IntegrityError 1062.
 Nach jedem Poll: conn.commit(), am Ende ein weiteres commit().
@@ -32,7 +39,7 @@ from lib.db import get_db
 from lib.env import load_env
 from lib.log import acquire_lock, release_lock
 
-BASE = "https://www.abgeordnetenwatch.de/api/v2"
+BASE = aw.API_BASE
 AW_WEB = "https://www.abgeordnetenwatch.de"
 LEGISLATURE = 161
 POLL_PAGE = 100
@@ -404,6 +411,15 @@ def poll_id_as_int(raw: Any) -> int | None:
         return None
 
 
+def vorhandene_summen(cur: Any) -> dict[int, tuple[int, int]]:
+    """Ja und Nein je poll_id fuer Abstimmungen, die schon in abstimmungen stehen."""
+    cur.execute(
+        "SELECT poll_id, COALESCE(SUM(ja), 0), COALESCE(SUM(nein), 0) "
+        "FROM abstimmungen WHERE poll_id IS NOT NULL GROUP BY poll_id"
+    )
+    return {int(pid): (int(ja), int(nein)) for pid, ja, nein in cur.fetchall()}
+
+
 def main() -> int:
     if not acquire_lock(LOCK_NAME):
         return 1
@@ -427,9 +443,11 @@ def abgleichen() -> int:
     neue_votes_summe = 0
     details_abgeglichen = 0
     ohne_intro = 0
+    fehler: list[int] = []
 
     try:
         cur = conn.cursor()
+        vorhanden = vorhandene_summen(cur)
         for poll in polls:
             pid = poll_id_as_int(poll.get("id"))
             if pid is None:
@@ -439,14 +457,22 @@ def abgleichen() -> int:
                 titel = str(titel)
             poll_datum = parse_poll_datum(poll)
 
-            votes = fetch_all_votes(pid)
-            by_fr = aggregate_by_fraction(votes)
+            if pid in vorhanden:
+                by_fr = {}
+                ja, nein = vorhanden[pid]
+            else:
+                try:
+                    votes = fetch_all_votes(pid)
+                except urllib.error.HTTPError as e:
+                    # Eine Abstimmung haelt die uebrigen nicht auf, naechster Lauf holt sie
+                    print(f"HTTP-Fehler bei den Stimmen zu {pid}: {e}", file=sys.stderr)
+                    fehler.append(pid)
+                    continue
+                by_fr = aggregate_by_fraction(votes)
+                ja = sum(z["ja"] for z in by_fr.values())
+                nein = sum(z["nein"] for z in by_fr.values())
 
-            details = details_aus_poll(
-                poll,
-                sum(z["ja"] for z in by_fr.values()),
-                sum(z["nein"] for z in by_fr.values()),
-            )
+            details = details_aus_poll(poll, ja, nein)
             if details is None:
                 ohne_intro += 1
             else:
@@ -502,6 +528,9 @@ def abgleichen() -> int:
         f"{neue_votes_summe} Stimmen neu gespeichert, Beschreibung zu "
         f"{details_abgeglichen} Abstimmungen abgeglichen, {ohne_intro} ohne field_intro."
     )
+    if fehler:
+        print(f"Ohne Stimmen geblieben: {', '.join(map(str, fehler))}", file=sys.stderr)
+        return 1
     return 0
 
 

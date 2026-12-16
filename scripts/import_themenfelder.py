@@ -43,7 +43,7 @@ from lib.log import (
 )
 
 LOCK_NAME = "import_themenfelder"
-BASE = "https://www.abgeordnetenwatch.de/api/v2"
+BASE = aw.API_BASE
 HEADERS = {
     "Accept": "application/json",
     "User-Agent": aw.USER_AGENT,

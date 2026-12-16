@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LOG_PATH = ROOT / "logs" / "fetch_abgeordnete_fotos.log"
 AW_SLEEP_SEC = 0.5
 WIKIDATA_SLEEP_SEC = 0.2
-MANDATE_URL = "https://www.abgeordnetenwatch.de/api/v2/candidacies-mandates/{aw_id}"
-POLITICIAN_URL = "https://www.abgeordnetenwatch.de/api/v2/politicians/{politiker_id}"
+MANDATE_URL = "https://api.abgeordnetenwatch.de/api/v2/candidacies-mandates/{aw_id}"
+POLITICIAN_URL = "https://api.abgeordnetenwatch.de/api/v2/politicians/{politiker_id}"
 WIKIDATA_CLAIMS_URL = (
     "https://www.wikidata.org/w/api.php"
     "?action=wbgetclaims&entity={qid}&property=P18&format=json"

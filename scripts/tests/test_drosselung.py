@@ -117,3 +117,97 @@ def test_laeuft_nur_bei_lebendem_fremdem_prozess(monkeypatch, tmp_path):
 
     pid_datei.write_text("kaputt")
     assert not lib_log.laeuft("x")
+
+
+def test_abstand_zwischen_zwei_abrufen(monkeypatch):
+    # Seit Dezember 2026: rund 100 Abrufe am Stueck enden in 429
+    monkeypatch.setattr(aw, "ABSTAND_SEK", 1.5)
+    monkeypatch.setattr(aw, "_letzter_abruf", 0.0)
+    uhr = [100.0]
+    pausen = []
+    monkeypatch.setattr(aw.time, "monotonic", lambda: uhr[0])
+
+    def schlafen(s):
+        pausen.append(s)
+        uhr[0] += s
+
+    monkeypatch.setattr(aw.time, "sleep", schlafen)
+    aw.abstand_halten()
+    uhr[0] += 0.5
+    aw.abstand_halten()
+    assert pausen == [pytest.approx(1.0)]
+
+
+def test_alle_abrufe_direkt_bei_der_api():
+    # www.abgeordnetenwatch.de/api/v2 leitet um, das kostet je Abruf eine Anfrage mehr
+    assert fa.BASE == "https://api.abgeordnetenwatch.de/api/v2"
+    assert fv.BASE_URL.startswith("https://api.abgeordnetenwatch.de/api/v2/")
+
+
+class _Cursor:
+    def __init__(self, summen):
+        self.summen = summen
+        self.sql = []
+        self.warnings = None
+
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+
+    def fetchall(self):
+        return self.summen
+
+
+class _Verbindung:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def cursor(self):
+        return self._cursor
+
+    def commit(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _poll(pid):
+    return {"id": pid, "label": f"Abstimmung {pid}", "field_poll_date": "2026-12-11",
+            "field_intro": "<p>Der Antrag wurde angenommen.</p>"}
+
+
+def test_abgleich_holt_stimmen_nur_fuer_neue_abstimmungen(monkeypatch):
+    cur = _Cursor([(6782, 400, 200)])
+    abgerufen = []
+    monkeypatch.setattr(fa, "load_env", lambda: None)
+    monkeypatch.setattr(fa, "fetch_all_polls", lambda: [_poll(6782), _poll(6822)])
+    monkeypatch.setattr(fa, "get_db", lambda autocommit: _Verbindung(cur))
+
+    def stimmen(pid):
+        abgerufen.append(pid)
+        return [{"vote": "yes", "fraction": {"label": "SPD"}}]
+
+    monkeypatch.setattr(fa, "fetch_all_votes", stimmen)
+    assert fa.abgleichen() == 0
+    assert abgerufen == [6822]
+    details = [p for sql, p in cur.sql if p and sql == fa.DETAILS_SQL]
+    assert [d[0] for d in details] == [6782, 6822]
+    inserts = [p for sql, p in cur.sql if "INSERT INTO abstimmungen" in sql]
+    assert [i[5] for i in inserts] == [6822]
+
+
+def test_abgleich_laeuft_nach_429_bei_einer_abstimmung_weiter(monkeypatch):
+    cur = _Cursor([])
+    monkeypatch.setattr(fa, "load_env", lambda: None)
+    monkeypatch.setattr(fa, "fetch_all_polls", lambda: [_poll(6783), _poll(6822)])
+    monkeypatch.setattr(fa, "get_db", lambda autocommit: _Verbindung(cur))
+
+    def stimmen(pid):
+        if pid == 6783:
+            raise _http_fehler(429)
+        return [{"vote": "no", "fraction": {"label": "AfD"}}]
+
+    monkeypatch.setattr(fa, "fetch_all_votes", stimmen)
+    assert fa.abgleichen() == 1
+    inserts = [p for sql, p in cur.sql if "INSERT INTO abstimmungen" in sql]
+    assert [i[5] for i in inserts] == [6822]
