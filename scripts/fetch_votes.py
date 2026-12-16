@@ -22,7 +22,7 @@ from lib.log import acquire_lock, laeuft, release_lock
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG_PATH = ROOT / "logs" / "fetch_votes.log"
-BASE_URL = "https://www.abgeordnetenwatch.de/api/v2/polls"
+BASE_URL = f"{aw.API_BASE}/polls"
 USER_AGENT = aw.USER_AGENT
 ALLOWED_VOTES = {"yes", "no", "abstain", "no_show"}
 LOCK_NAME = "fetch_votes"

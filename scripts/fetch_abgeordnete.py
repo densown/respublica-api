@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv('/root/apps/gesetze/.env')
 
-BASE = 'https://www.abgeordnetenwatch.de/api/v2/candidacies-mandates'
+BASE = f'{aw.API_BASE}/candidacies-mandates'
 PARLIAMENT_PERIOD = 161
 PAGER_LIMIT = 100
 LOG_PATH = '/root/apps/gesetze/logs/cron.log'
